@@ -6,6 +6,7 @@ import type { MoonphaseStore } from "./store";
 
 export interface SignalSyncOptions {
   readonly projectId?: string;
+  readonly projectIds?: ReadonlySet<string>;
   readonly includeGit?: boolean;
   readonly includeStarcode?: boolean;
   readonly gitDays?: number;
@@ -31,8 +32,9 @@ export async function syncProjectSignals(
   const snap = store.snapshot();
   const targets = snap.projects.filter(
     (p) =>
-      !p.archived &&
+      p.tracked && !p.archived &&
       Boolean(p.rootPath?.trim()) &&
+      (!options.projectIds || options.projectIds.has(p.id)) &&
       (!options.projectId || p.id === options.projectId),
   );
 
@@ -43,20 +45,25 @@ export async function syncProjectSignals(
   let starcodeEntriesAdded = 0;
 
   for (const project of targets) {
+    const isCurrent = () => {
+      const current = store.findProjectByMatch({ projectId: project.id });
+      return current?.tracked && !current.archived && current.rootPath === project.rootPath;
+    };
+    if (!isCurrent()) continue;
     const rootPath = project.rootPath?.trim();
     if (!rootPath) continue;
     projectsScanned += 1;
 
     if (includeGit) {
       const gitRes = await scanGitSignals(project.id, rootPath, gitDays);
-      if (gitRes) {
+      if (gitRes && isCurrent()) {
         const applied = store.applyGitSyncResult(project.id, gitRes);
         gitCommitsIndexed += applied.commitsIndexed;
         gitEntriesAdded += applied.entriesAdded;
       }
     }
 
-    if (includeStarcode) {
+    if (includeStarcode && isCurrent()) {
       const scRes = scanStarcodeSignals(project.id, rootPath);
       if (scRes) {
         const applied = store.applyStarcodeSyncResult(project.id, scRes);

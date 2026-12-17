@@ -55,6 +55,7 @@ export const MoonProjectSchema = z.object({
   summary: z.string().max(400).default(""),
   targetDate: DateKeySchema.optional(),
   archived: z.boolean().default(false),
+  tracked: z.boolean().default(false),
   createdAt: z.string(),
   updatedAt: z.string(),
   lastProgressAt: z.string().nullable().default(null),
@@ -167,7 +168,7 @@ export const MoonSettingsSchema = z.object({
   autoTrackActivity: z.boolean().default(true),
   autoSyncGit: z.boolean().default(true),
   autoSyncStarcode: z.boolean().default(true),
-  turnCaptureMode: MoonTurnCaptureModeSchema.default("propose"),
+  turnCaptureMode: MoonTurnCaptureModeSchema.default("auto"),
   signalSyncIntervalMinutes: z.number().int().min(0).max(1440).default(30),
   enableStagnantReminders: z.boolean().default(false),
   showRowBadge: z.boolean().default(true),
@@ -250,11 +251,23 @@ export const upsertProjectRpc = defineRpc({
     summary: z.string().max(400).optional(),
     targetDate: DateKeySchema.nullable().optional(),
     archived: z.boolean().optional(),
+    tracked: z.boolean().optional(),
   }),
   output: z.object({
     project: MoonProjectSchema,
     state: MoonStateSnapshotSchema,
   }),
+});
+
+export const setTrackingRpc = defineRpc({
+  name: "moonphase.projects.track",
+  input: z.object({
+    changes: z.array(z.object({
+      projectId: z.string().min(1).max(120),
+      tracked: z.boolean(),
+    })).min(1).max(500),
+  }),
+  output: MoonStateSnapshotSchema,
 });
 
 export const deleteProjectRpc = defineRpc({

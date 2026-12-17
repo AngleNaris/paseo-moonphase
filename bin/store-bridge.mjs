@@ -173,7 +173,14 @@ function upsertSnapshot(data, snap) {
 
 export function getProgressAction(storePath, args = {}) {
   const data = loadStoreData(storePath);
-  const active = data.projects.filter((p) => !p.archived);
+  const available = data.projects.filter(p => !p.archived);
+  if (args.includeCandidates) {
+    const projects = available.map(({ id, name, rootPath, tracked }) => ({ id, name, rootPath, tracked: tracked === true }));
+    return { ok: true, projects, text: projects.map(p =>
+      `[${p.tracked ? "tracked" : "untracked"}] ${p.name} (${p.id}) ${p.rootPath ?? ""}`
+    ).join("\n") || "No available projects." };
+  }
+  const active = available.filter(p => p.tracked === true);
   const pending = data.proposals.filter((p) => p.status === "pending");
   const matched = args.includeAll
     ? null
@@ -200,6 +207,7 @@ export function getProgressAction(storePath, args = {}) {
       pendingProposals: proposals,
       text: [
         `Project: ${matched.name} (${matched.id})`,
+        `Tracking: ${matched.archived ? 'archived' : matched.tracked ? 'on' : 'off'}`,
         `Phase: ${PHASE_LABELS[matched.phase] ?? matched.phase} | Progress: ${matched.progress}%`,
         matched.summary ? `Summary: ${matched.summary}` : "",
         `Milestones (${milestones.filter((m) => m.status === "done").length}/${milestones.length}):`,
@@ -218,7 +226,7 @@ export function getProgressAction(storePath, args = {}) {
   return {
     ok: true,
     projects: active,
-    pendingProposals: pending,
+    pendingProposals: pending.filter(entry => active.some(p => p.id === entry.projectId)),
     text:
       active.length === 0
         ? "No tracked projects in Moonphase yet."
@@ -277,6 +285,7 @@ export function logProgressAction(storePath, args) {
       progressMode: "manual",
       summary: "",
       archived: false,
+      tracked: false,
       createdAt: occurredAt,
       updatedAt: nowIso,
       lastProgressAt: occurredAt,
@@ -430,11 +439,13 @@ export function upsertProjectAction(storePath, args) {
   if (!name) throw new Error("name is required");
   const data = loadStoreData(storePath);
   const nowIso = new Date().toISOString();
-  const existing = findProject(data, {
-    projectId: args.projectId,
-    projectName: name,
-    rootPath: args.rootPath,
-  });
+  if (args.tracked !== undefined && typeof args.tracked !== "boolean") throw new Error("tracked must be boolean");
+  const root = normalizePathKey(args.rootPath);
+  const matches = data.projects.filter(p => args.projectId ? p.id === args.projectId
+    : root ? normalizePathKey(p.rootPath) === root : p.name.trim().toLowerCase() === name.toLowerCase());
+  if (matches.length > 1 || (args.projectId && !matches.length)) throw new Error("Specify a unique existing project ID from includeCandidates.");
+  const existing = matches[0];
+  if (args.tracked === true && (args.archived ?? existing?.archived)) throw new Error("Unarchive this project before tracking it.");
   let project;
   if (existing) {
     const nextPct = args.progress !== undefined ? clampProgress(args.progress) : existing.progress;
@@ -448,6 +459,7 @@ export function upsertProjectAction(storePath, args) {
       ...(args.progressMode ? { progressMode: args.progressMode } : {}),
       ...(args.targetDate ? { targetDate: args.targetDate } : {}),
       ...(args.rootPath ? { rootPath: args.rootPath } : {}),
+      tracked: args.tracked ?? existing.tracked ?? false,
       ...(args.archived !== undefined ? { archived: Boolean(args.archived) } : {}),
       updatedAt: nowIso,
     });
@@ -465,6 +477,7 @@ export function upsertProjectAction(storePath, args) {
       summary: String(args.summary ?? "").trim().slice(0, 400),
       ...(args.targetDate ? { targetDate: args.targetDate } : {}),
       archived: Boolean(args.archived),
+      tracked: args.tracked ?? false,
       createdAt: nowIso,
       updatedAt: nowIso,
       lastProgressAt: pct > 0 ? nowIso : null,
@@ -475,7 +488,7 @@ export function upsertProjectAction(storePath, args) {
   return {
     ok: true,
     project,
-    text: `Project saved: ${project.name} (${project.id}) — ${PHASE_LABELS[project.phase] ?? project.phase} ${project.progress}%.`,
+    text: `Project saved: ${project.name} (${project.id}), tracking ${project.tracked && !project.archived ? 'on' : 'off'} — ${PHASE_LABELS[project.phase] ?? project.phase} ${project.progress}%.`,
   };
 }
 
@@ -531,7 +544,7 @@ export async function syncSignalsAction(storePath, args = {}) {
   const data = loadStoreData(storePath);
   const targets = data.projects.filter(
     (p) =>
-      !p.archived &&
+      p.tracked === true && !p.archived &&
       p.rootPath &&
       (!args.projectId || p.id === args.projectId) &&
       (!args.projectName || p.name.toLowerCase() === String(args.projectName).toLowerCase()),
@@ -541,7 +554,9 @@ export async function syncSignalsAction(storePath, args = {}) {
   let gitEntriesAdded = 0;
   const nowIso = new Date().toISOString();
 
-  for (const proj of targets) {
+  for (const target of targets) {
+    const proj = loadStoreData(storePath).projects.find(p => p.id === target.id && p.tracked && !p.archived);
+    if (!proj?.rootPath || proj.rootPath !== target.rootPath) continue;
     if (!existsSync(join(proj.rootPath, ".git"))) continue;
     const out = await execGit(proj.rootPath, [
       "log",
@@ -552,6 +567,9 @@ export async function syncSignalsAction(storePath, args = {}) {
       "--format=%H%x1f%aI%x1f%s",
     ]);
     if (!out) continue;
+    const data = loadStoreData(storePath);
+    const current = data.projects.find(p => p.id === proj.id && p.tracked && !p.archived && p.rootPath === proj.rootPath);
+    if (!current) continue;
     const byDay = new Map();
     let latestIso = null;
     for (const line of out.split(/\r?\n/)) {
@@ -595,15 +613,14 @@ export async function syncSignalsAction(storePath, args = {}) {
       });
       gitEntriesAdded += 1;
     }
-    if (latestIso && (!proj.lastProgressAt || latestIso > proj.lastProgressAt)) {
-      proj.lastProgressAt = latestIso;
+    if (latestIso && (!current.lastProgressAt || latestIso > current.lastProgressAt)) {
+      current.lastProgressAt = latestIso;
     }
-    proj.lastGitSyncAt = nowIso;
-    proj.updatedAt = nowIso;
+    current.lastGitSyncAt = nowIso;
+    current.updatedAt = nowIso;
+    data.lastSignalSyncAt = nowIso;
+    saveStoreData(storePath, data);
   }
-
-  data.lastSignalSyncAt = nowIso;
-  saveStoreData(storePath, data);
   return {
     ok: true,
     projectsScanned: targets.length,

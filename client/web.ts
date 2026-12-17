@@ -1,4 +1,4 @@
-import { Platform, type ViewStyle } from "react-native";
+import { Platform, type TextStyle, type ViewStyle } from "react-native";
 
 export const NO_OUTLINE_WEB: ViewStyle | undefined =
   Platform.OS === "web"
@@ -7,6 +7,88 @@ export const NO_OUTLINE_WEB: ViewStyle | undefined =
 
 export const WEB_CURSOR_POINTER: ViewStyle | undefined =
   Platform.OS === "web" ? ({ cursor: "pointer" } as unknown as ViewStyle) : undefined;
+
+export const COLLAPSE_DURATION_MS = 200;
+export const COLLAPSE_EASING = "cubic-bezier(0.4, 0, 0.2, 1)";
+
+export const WEB_TRANSITION_FAST: ViewStyle | undefined =
+  Platform.OS === "web"
+    ? ({
+        transitionProperty: "background-color, border-color, opacity, color",
+        transitionDuration: "140ms",
+        transitionTimingFunction: "ease",
+      } as unknown as ViewStyle)
+    : undefined;
+
+export function prefersReducedMotion(): boolean {
+  if (Platform.OS !== "web") return true;
+  try {
+    const matchMedia = (globalThis as { matchMedia?: (query: string) => { matches: boolean } })
+      .matchMedia;
+    return Boolean(matchMedia?.("(prefers-reduced-motion: reduce)")?.matches);
+  } catch {
+    return false;
+  }
+}
+
+export function webCollapseTransition(reducedMotion = prefersReducedMotion()): ViewStyle | undefined {
+  if (Platform.OS !== "web" || reducedMotion) return undefined;
+  return {
+    transitionProperty: "height, opacity",
+    transitionDuration: `${COLLAPSE_DURATION_MS}ms`,
+    transitionTimingFunction: COLLAPSE_EASING,
+  } as unknown as ViewStyle;
+}
+
+export function webChevronTransition(reducedMotion = prefersReducedMotion()): ViewStyle | undefined {
+  if (Platform.OS !== "web" || reducedMotion) return undefined;
+  return {
+    transitionProperty: "transform, color",
+    transitionDuration: `${COLLAPSE_DURATION_MS}ms`,
+    transitionTimingFunction: COLLAPSE_EASING,
+  } as unknown as ViewStyle;
+}
+
+export function scheduleAfterPaint(fn: () => void): () => void {
+  if (Platform.OS === "web") {
+    const raf = (
+      globalThis as {
+        requestAnimationFrame?: (cb: () => void) => number;
+        cancelAnimationFrame?: (id: number) => void;
+      }
+    ).requestAnimationFrame;
+    const caf = (
+      globalThis as {
+        cancelAnimationFrame?: (id: number) => void;
+      }
+    ).cancelAnimationFrame;
+    if (typeof raf === "function") {
+      let id2 = 0;
+      const id1 = raf(() => {
+        id2 = raf(fn);
+      });
+      return () => {
+        caf?.(id1);
+        if (id2) caf?.(id2);
+      };
+    }
+  }
+  const timer = setTimeout(fn, 16);
+  return () => clearTimeout(timer);
+}
+
+export const TABULAR_NUMS: TextStyle =
+  Platform.OS === "web"
+    ? ({ fontVariant: ["tabular-nums"], fontVariantNumeric: "tabular-nums" } as unknown as TextStyle)
+    : { fontVariant: ["tabular-nums"] };
+
+export function webScrollbarStyle(thumbColor: string): ViewStyle | undefined {
+  if (Platform.OS !== "web") return undefined;
+  return {
+    scrollbarWidth: "thin",
+    scrollbarColor: `${thumbColor} transparent`,
+  } as unknown as ViewStyle;
+}
 
 function parseHexRgb(color: string): [number, number, number] | null {
   const hex = color.trim().replace(/^#/, "");
@@ -46,49 +128,4 @@ export function withAlpha(color: string, alpha: number): string {
   const rgb = parseHexRgb(color) ?? parseRgbString(color);
   if (!rgb) return color;
   return `rgba(${rgb[0]}, ${rgb[1]}, ${rgb[2]}, ${clamped.toFixed(3)})`;
-}
-
-interface MinimalDomDocument {
-  createElement(tag: string): {
-    href: string;
-    download: string;
-    style: { display: string };
-    click(): void;
-    remove(): void;
-  };
-  body?: { appendChild(node: unknown): void };
-}
-
-interface MinimalDomGlobal {
-  document?: MinimalDomDocument;
-  URL?: {
-    createObjectURL(blob: unknown): string;
-    revokeObjectURL(url: string): void;
-  };
-  Blob?: new (parts: string[], opts?: { type?: string }) => unknown;
-}
-
-export function downloadWebTextFile(
-  filename: string,
-  content: string,
-  mimeType = "text/plain;charset=utf-8",
-): boolean {
-  if (Platform.OS !== "web") return false;
-  const g = globalThis as unknown as MinimalDomGlobal;
-  if (!g.document || !g.URL || !g.Blob || !g.document.body) return false;
-  try {
-    const blob = new g.Blob([content], { type: mimeType });
-    const url = g.URL.createObjectURL(blob);
-    const link = g.document.createElement("a");
-    link.href = url;
-    link.download = filename;
-    link.style.display = "none";
-    g.document.body.appendChild(link);
-    link.click();
-    link.remove();
-    setTimeout(() => g.URL?.revokeObjectURL(url), 1000);
-    return true;
-  } catch {
-    return false;
-  }
 }

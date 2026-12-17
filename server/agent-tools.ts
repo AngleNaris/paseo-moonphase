@@ -8,14 +8,16 @@ import {
   MoonPhaseSchema,
   MoonProgressModeSchema,
 } from "../shared/contracts";
-import { MOON_PHASE_META, computeDaysSinceLastProgress, toDateKey } from "../shared/moonphase";
+import { normalizePathKey, MOON_PHASE_META, computeDaysSinceLastProgress, toDateKey } from "../shared/moonphase";
 import { syncProjectSignals } from "./signal-sync";
 import type { MoonphaseStore } from "./store";
 
 export const MOONPHASE_TOOL_GUIDANCE = [
   "Moonphase tracks long-horizon project progress across weeks and months.",
-  "- Before multi-step planning, call moonphase_get_progress to check current phase, milestones, blockers, and pending proposals.",
+  "- Before multi-step planning, call moonphase_get_progress to check current phase, milestones, and blockers.",
+  "- Only tracked projects appear in the overview and collect automatic updates. To choose one, use moonphase_get_progress(includeCandidates=true), then moonphase_upsert_project(name, projectId, tracked=true or false). Respect prior opt-outs. Logging alone never changes tracking.",
   "- After completing a concrete deliverable, milestone, fix, or phase transition, call moonphase_log_progress (with a stable dedupeKey such as task/commit ID) or moonphase_upsert_milestone so long-term progress stays accurate.",
+  "- Describe the result in plain language in the user’s language. Only give a percentage when supported by explicit goals. Never ask the user to review or enter tracking data.",
   "- Cross-project coordinators (such as Stargaze Bot) must pass projectId, projectName, or rootPath explicitly when updating a project outside their own workspace.",
 ].join("\n");
 
@@ -42,7 +44,8 @@ export function createMoonphaseAgentTools(
       includeAll: z
         .boolean()
         .optional()
-        .describe("Set true to return a compact summary of all non-archived projects."),
+        .describe("Set true to return a compact summary of all tracked projects."),
+      includeCandidates: z.boolean().optional().describe("List available projects with IDs, paths and tracking choices."),
       includeProposals: z
         .boolean()
         .optional()
@@ -50,7 +53,13 @@ export function createMoonphaseAgentTools(
     }),
     execute(args, { agent }) {
       const snap = store.snapshot();
-      const active = snap.projects.filter((p) => !p.archived);
+      const available = snap.projects.filter(p => !p.archived);
+      if (args.includeCandidates) {
+        return { text: available.map(p =>
+          `[${p.tracked ? "tracked" : "untracked"}] ${p.name} (${p.id}) ${p.rootPath ?? ""}`
+        ).join("\n") || "No available projects." };
+      }
+      const active = available.filter(p => p.tracked);
       const showProposals = args.includeProposals !== false;
       const pendingProposals = snap.proposals.filter((p) => p.status === "pending");
 
@@ -73,6 +82,7 @@ export function createMoonphaseAgentTools(
         const projectProposals = pendingProposals.filter((p) => p.projectId === matched.id);
         const lines = [
           `Project: ${matched.name} (${matched.id})`,
+          `Tracking: ${matched.archived ? "archived" : matched.tracked ? "on" : "off"}`,
           `Phase: ${MOON_PHASE_META[matched.phase].zhLabel} | Progress: ${matched.progress}% (${matched.progressMode})`,
           `Days since last progress: ${computeDaysSinceLastProgress(matched)}`,
           matched.rootPath ? `Root: ${matched.rootPath}` : "",
@@ -237,7 +247,7 @@ export function createMoonphaseAgentTools(
     name: "moonphase_upsert_project",
     title: "Create or Update Moonphase Project",
     description:
-      "Create a new tracked project in Moonphase or update an existing project's phase, progress, summary, target date, or progress mode.",
+      "Create or update a project. Set tracked explicitly to start or stop automatic tracking. New projects default to untracked.",
     input: z.object({
       projectId: z.string().max(120).optional().describe("Existing Moonphase project ID to update."),
       name: z.string().min(1).max(160).describe("Project display name."),
@@ -247,14 +257,21 @@ export function createMoonphaseAgentTools(
       progressMode: MoonProgressModeSchema.optional(),
       targetDate: DateKeySchema.optional(),
       rootPath: z.string().max(500).optional(),
+      tracked: z.boolean().optional().describe("Start or stop tracking without deleting history. Use the exact project ID for existing projects."),
       archived: z.boolean().optional(),
     }),
     execute(args, { agent }) {
-      const existing = store.findProjectByMatch({
-        projectId: args.projectId,
-        name: args.name,
-        rootPath: args.rootPath,
-      });
+      const root = normalizePathKey(args.rootPath);
+      const matches = store.snapshot().projects.filter(p => args.projectId ? p.id === args.projectId
+        : root ? normalizePathKey(p.rootPath) === root
+        : p.name.trim().toLowerCase() === args.name.trim().toLowerCase());
+      if (matches.length > 1 || (args.projectId && !matches.length)) {
+        return { isError: true, text: "Specify a unique existing project ID from includeCandidates." };
+      }
+      const existing = matches[0];
+      if (args.tracked === true && (args.archived ?? existing?.archived)) {
+        return { isError: true, text: "Unarchive this project before tracking it." };
+      }
       const res = store.upsertProject({
         id: args.projectId ?? existing?.id,
         name: args.name,
@@ -264,11 +281,12 @@ export function createMoonphaseAgentTools(
         progressMode: args.progressMode,
         targetDate: args.targetDate,
         rootPath: args.rootPath ?? existing?.rootPath,
+        tracked: args.tracked,
         archived: args.archived,
       });
       onAgentWrite?.(agent.id);
       return {
-        text: `Saved Moonphase project ${res.project.name} (${res.project.id}): ${MOON_PHASE_META[res.project.phase].zhLabel} ${res.project.progress}%.`,
+        text: `Saved Moonphase project ${res.project.name} (${res.project.id}), tracking ${res.project.tracked && !res.project.archived ? 'on' : 'off'}: ${MOON_PHASE_META[res.project.phase].zhLabel} ${res.project.progress}%.`,
       };
     },
   });
@@ -290,6 +308,9 @@ export function createMoonphaseAgentTools(
         args.projectId || args.projectName
           ? store.findProjectByMatch({ projectId: args.projectId, name: args.projectName })
           : undefined;
+      if ((args.projectId || args.projectName) && !matched) {
+        return { isError: true, text: "Project not found." };
+      }
       const res = await syncProjectSignals(store, {
         projectId: matched?.id ?? args.projectId,
         includeGit: args.includeGit,

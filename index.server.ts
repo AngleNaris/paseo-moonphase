@@ -15,6 +15,7 @@ import {
   moonphaseEventsSubscription,
   moonphaseSettings,
   reviewProposalRpc,
+  setTrackingRpc,
   syncPaseoProjectsRpc,
   syncProjectSignalsRpc,
   updateProgressEntryRpc,
@@ -23,6 +24,7 @@ import {
   type MoonSettings,
 } from "./shared/contracts";
 import { createMoonphaseAgentTools, MOONPHASE_TOOL_GUIDANCE } from "./server/agent-tools";
+import type { PaseoApi } from "./server/paseo-types";
 import { MoonphaseScheduler } from "./server/scheduler";
 import { syncProjectSignals } from "./server/signal-sync";
 import { errorText, MoonphaseStore } from "./server/store";
@@ -45,15 +47,37 @@ export default function contribute(server: PluginServerContext) {
 
   const settings = server.registerSettings(moonphaseSettings);
   let currentSettings: MoonSettings = DEFAULT_MOON_SETTINGS;
-  let initialAutoSyncDone = false;
+  // Keep a live host handle only while a client is subscribed.
+  const clients = new Map<AbortSignal, PaseoApi>();
+  let discovery: Promise<void> | undefined;
+  let lastDiscovery = 0;
+  let initialScanStarted = false;
 
-  // Tracks recent direct Moonphase tool writes per agent so agent.turn.after never creates duplicate proposals.
+  function refreshProjects(paseo: PaseoApi, force = false): Promise<void> {
+    if (discovery) return discovery;
+    if (!force && Date.now() - lastDiscovery < 300_000) return Promise.resolve();
+    discovery = discoverPaseoProjects(paseo).then((projects) => {
+      if (!projects.length) return;
+      const existing = store.snapshot().projects;
+      const changes = projects.filter(item => !existing.some(p =>
+        p.paseoProjectId === item.paseoProjectId && (p.rootPath || !item.rootPath)));
+      if (changes.length) store.syncProjects(changes);
+      lastDiscovery = Date.now();
+    }).finally(() => { discovery = undefined; });
+    return discovery;
+  }
+
+  // Tracks recent direct Moonphase tool writes per agent so agent.turn.after never creates duplicate entries.
   const lastDirectWriteByAgent = new Map<string, number>();
 
   const scheduler = new MoonphaseScheduler({
     store,
     getSettings: () => currentSettings,
     notifications: server.notifications,
+    async refreshProjects() {
+      const host = clients.values().next().value;
+      if (host) await refreshProjects(host);
+    },
   });
 
   const applySettings = (state: Awaited<ReturnType<typeof settings.read>>) => {
@@ -63,7 +87,7 @@ export default function contribute(server: PluginServerContext) {
     }
   };
   const stopSettingsSub = settings.subscribe(applySettings);
-  void settings
+  const settingsReady = settings
     .read()
     .then(applySettings)
     .catch((err) => console.warn("[paseo-moonphase] settings read failed:", errorText(err)));
@@ -141,7 +165,11 @@ export default function contribute(server: PluginServerContext) {
 
   const removeWorkspaceHook = server.addHook(
     "workspace.create.after",
-    async ({ workspace }) => {
+    async ({ workspace }, { paseo }) => {
+      if (currentSettings.autoSyncProjects && !store.findProjectByMatch({ paseoProjectId: workspace.projectId })) {
+        await refreshProjects(paseo, true).catch((err) =>
+          console.warn("[paseo-moonphase] workspace discovery failed:", errorText(err)));
+      }
       if (!currentSettings.autoTrackActivity) return;
       store.recordActivityPulse(
         {
@@ -159,19 +187,23 @@ export default function contribute(server: PluginServerContext) {
     async ({ agent, turnId, outcome }, { paseo }) => {
       if (agent.background || outcome.kind !== "completed") return;
 
+      if (currentSettings.autoSyncProjects && !store.findProjectByMatch({ rootPath: agent.cwd })) {
+        await refreshProjects(paseo).catch((err) =>
+          console.warn("[paseo-moonphase] turn discovery failed:", errorText(err)));
+      }
       if (currentSettings.autoTrackActivity) {
         store.recordActivityPulse({ rootPath: agent.cwd }, "turn");
       }
 
       const mode = currentSettings.turnCaptureMode;
-      if (mode === "off") return;
+      if (mode === "off" || !turnId) return;
 
       // Skip extraction if this agent just invoked a Moonphase write tool during this turn.
       const lastDirect = lastDirectWriteByAgent.get(agent.id) ?? 0;
       if (Date.now() - lastDirect < 15_000) return;
 
       const matchedProject = store.findProjectByMatch({ rootPath: agent.cwd });
-      if (!matchedProject || matchedProject.archived) return;
+      if (!matchedProject?.tracked || matchedProject.archived) return;
 
       try {
         const tail = await paseo.agents.ref(agent.id).timeline.refetch({
@@ -182,71 +214,55 @@ export default function contribute(server: PluginServerContext) {
         const entries = Array.isArray(tail?.entries) ? tail.entries : [];
         const signal = extractTurnProgressSignal(entries, turnId, agent.title);
         if (!signal || signal.alreadyLogged || !signal.title) return;
+        const current = store.findProjectByMatch({ projectId: matchedProject.id });
+        if (!current?.tracked || current.archived) return;
 
-        const dedupeKey = turnId
-          ? `turn:${agent.id}:${turnId}`
-          : `turn:${agent.id}:${matchedProject.id}:${signal.title.slice(0, 64)}`;
+        const dedupeKey = `turn:${agent.id}:${turnId}`;
 
-        if (mode === "auto") {
-          store.logProgress({
-            projectId: matchedProject.id,
-            kind: signal.kind,
-            title: signal.title,
-            detail: signal.detail,
-            progressAfter: signal.suggestedProgress,
-            phaseAfter: signal.suggestedPhase,
-            source: "turn",
-            dedupeKey,
-            evidence: signal.evidence,
-            agentId: agent.id,
-            workspaceId: agent.workspaceId ?? undefined,
-          });
-        } else {
-          store.proposeProgress({
-            projectId: matchedProject.id,
-            kind: signal.kind,
-            title: signal.title,
-            detail: signal.detail,
-            suggestedProgress: signal.suggestedProgress,
-            suggestedPhase: signal.suggestedPhase,
-            source: "turn",
-            dedupeKey,
-            evidence: signal.evidence,
-            agentId: agent.id,
-            agentTitle: agent.title ?? undefined,
-            workspaceId: agent.workspaceId ?? undefined,
-          });
-        }
+        // Legacy "propose" hosts also use the conservative automatic extractor.
+        store.logProgress({
+          projectId: matchedProject.id,
+          kind: signal.kind,
+          title: signal.title,
+          detail: signal.detail,
+          progressAfter: signal.suggestedProgress,
+          phaseAfter: signal.suggestedPhase,
+          source: "turn",
+          dedupeKey,
+          evidence: signal.evidence,
+          agentId: agent.id,
+          workspaceId: agent.workspaceId ?? undefined,
+        });
       } catch (err) {
         console.warn("[paseo-moonphase] turn signal extraction skipped:", errorText(err));
       }
     },
   );
 
+  function startInitialScan() {
+    if (initialScanStarted) return;
+    initialScanStarted = true;
+    void scheduler.runOnce().catch((err) => {
+      initialScanStarted = false;
+      console.warn("[paseo-moonphase] initial scan failed:", errorText(err));
+    });
+  }
+
   server.handle(getMoonphaseStateRpc, async ({ autoSync }, { paseo }) => {
-    if ((autoSync ?? currentSettings.autoSyncProjects) && !initialAutoSyncDone) {
-      initialAutoSyncDone = true;
-      try {
-        const discovered = await discoverPaseoProjects(paseo);
-        if (discovered.length > 0) {
-          store.syncProjects(discovered);
-        }
-        if (currentSettings.autoSyncGit || currentSettings.autoSyncStarcode) {
-          await syncProjectSignals(store, {
-            includeGit: currentSettings.autoSyncGit,
-            includeStarcode: currentSettings.autoSyncStarcode,
-          });
-        }
-      } catch (err) {
-        console.warn("[paseo-moonphase] auto project sync skipped:", errorText(err));
-      }
+    await settingsReady;
+    if (autoSync ?? currentSettings.autoSyncProjects) {
+      const refresh = refreshProjects(paseo).catch((err) =>
+        console.warn("[paseo-moonphase] project discovery failed:", errorText(err)));
+      // Never hold existing records behind a slow host or repository scan.
+      if (!store.snapshot().projects.length) await refresh;
     }
+    if (autoSync !== false) startInitialScan();
     return store.snapshot();
   });
 
   server.handle(syncPaseoProjectsRpc, async ({ includeSignals }, { paseo }) => {
     const discovered = await discoverPaseoProjects(paseo);
-    initialAutoSyncDone = true;
+    lastDiscovery = Date.now();
     const synced = store.syncProjects(discovered);
     let gitEntriesAdded = 0;
     let gitCommitsIndexed = 0;
@@ -282,6 +298,19 @@ export default function contribute(server: PluginServerContext) {
     }),
   );
 
+  server.handle(setTrackingRpc, ({ changes }) => {
+    const state = store.setTracking(changes);
+    const added = new Set(changes.filter(p => p.tracked).map(p => p.projectId));
+    if (added.size && (currentSettings.autoSyncGit || currentSettings.autoSyncStarcode)) {
+      void syncProjectSignals(store, {
+        projectIds: added,
+        includeGit: currentSettings.autoSyncGit,
+        includeStarcode: currentSettings.autoSyncStarcode,
+      }).catch(err => console.warn("[paseo-moonphase] initial project sync failed:", errorText(err)));
+    }
+    return state;
+  });
+
   server.handle(upsertProjectRpc, (input) => store.upsertProject(input));
   server.handle(deleteProjectRpc, ({ projectId }) => store.deleteProject(projectId));
   server.handle(logProgressRpc, (input) => store.logProgress(input));
@@ -296,12 +325,20 @@ export default function contribute(server: PluginServerContext) {
   server.handle(moonphaseEventsSubscription, (_input, context) => {
     if (context.signal.aborted) return Promise.resolve();
     return new Promise<void>((resolve) => {
-      store.subscribe((event) => context.push(event), context.signal, resolve);
+      clients.set(context.signal, context.paseo);
+      void settingsReady.then(() => {
+        if (clients.has(context.signal)) startInitialScan();
+      });
+      store.subscribe((event) => context.push(event), context.signal, () => {
+        clients.delete(context.signal);
+        resolve();
+      });
     });
   });
 
   return () => {
     scheduler.stop();
+    clients.clear();
     removeTurnHook();
     removeWorkspaceHook();
     removeOpenHook();

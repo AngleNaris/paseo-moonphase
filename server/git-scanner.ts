@@ -88,7 +88,7 @@ export async function scanGitSignals(
     const subject = rest.join(" ").trim();
     if (!hash || !iso || !Number.isFinite(Date.parse(iso))) continue;
     const normalizedIso = new Date(Date.parse(iso)).toISOString();
-    if (!latestCommitAt || normalizedIso > latestCommitAt) {
+    if (!isTrivialCommit(subject) && (!latestCommitAt || normalizedIso > latestCommitAt)) {
       latestCommitAt = normalizedIso;
     }
     const dayKey = toDateKey(normalizedIso);

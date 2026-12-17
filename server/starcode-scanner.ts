@@ -160,7 +160,7 @@ export function scanStarcodeSignals(
       const title = typeof ev.title === "string" ? ev.title.trim() : "";
       if (!title) continue;
       const occurredAt = safeIso(ev.time) ?? fallbackIso;
-      const ref = typeof ev.source === "string" && ev.source.trim() ? ev.source.trim() : `${occurredAt}:${title}`;
+      const ref = typeof ev.source === "string" && ev.source.trim() ? ev.source.trim() : `${safeIso(ev.time) ?? "undated"}:${title}`;
       entries.push({
         dedupeKey: `starcode:timeline:${projectId}:${ref.slice(0, 120)}`,
         kind: "checkpoint",

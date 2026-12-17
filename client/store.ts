@@ -1,24 +1,11 @@
 import { useRpc, useSettings } from "@getpaseo/plugin/client";
-import { useMutation, useQuery, useQueryClient } from "@tanstack/react-query";
-import { useEffect } from "react";
+import { useQuery, useQueryClient } from "@tanstack/react-query";
+import { useEffect, useMemo } from "react";
 import {
   DEFAULT_MOON_SETTINGS,
-  deleteMilestoneRpc,
-  deleteProgressEntryRpc,
-  deleteProjectRpc,
-  exportBackupRpc,
   getMoonphaseStateRpc,
-  importBackupRpc,
-  logProgressRpc,
   moonphaseSettings,
-  reviewProposalRpc,
-  syncPaseoProjectsRpc,
-  syncProjectSignalsRpc,
-  updateProgressEntryRpc,
-  upsertMilestoneRpc,
-  upsertProjectRpc,
   type MoonSettings,
-  type MoonStateSnapshot,
   type MoonStreamEvent,
 } from "../shared/contracts";
 
@@ -57,108 +44,50 @@ export function useMoonphaseSettingsValues(): MoonSettings {
   return settings.status === "ready" ? settings.values : DEFAULT_MOON_SETTINGS;
 }
 
-export function useMoonphaseState(hostId: string, autoSync?: boolean) {
+type HostWatch = { count: number; stop: () => void };
+const watchers = new WeakMap<ReturnType<typeof useQueryClient>, Map<string, HostWatch>>();
+
+function watchHost(hostId: string, client: ReturnType<typeof useQueryClient>) {
+  const hosts = watchers.get(client) ?? new Map<string, HostWatch>();
+  watchers.set(client, hosts);
+  let watcher = hosts.get(hostId);
+  if (!watcher) {
+    let timer: ReturnType<typeof setTimeout> | undefined;
+    const unsubscribe = subscribeMoonphaseBus(hostId, () => {
+      if (timer) return;
+      timer = setTimeout(() => {
+        timer = undefined;
+        void client.invalidateQueries({ queryKey: moonphaseStateQueryKey(hostId) });
+      }, 150);
+    });
+    watcher = { count: 0, stop() { clearTimeout(timer); unsubscribe(); } };
+    hosts.set(hostId, watcher);
+  }
+  watcher.count++;
+  return () => {
+    if (--watcher.count === 0) {
+      watcher.stop();
+      hosts.delete(hostId);
+    }
+  };
+}
+
+export function useMoonphaseState(hostId: string, watch = true) {
   const queryClient = useQueryClient();
   const getState = useRpc(getMoonphaseStateRpc);
-  const queryKey = moonphaseStateQueryKey(hostId);
+  const queryKey = useMemo(() => moonphaseStateQueryKey(hostId), [hostId]);
 
   const query = useQuery({
     queryKey,
-    queryFn: () => getState(autoSync !== undefined ? { autoSync } : {}),
+    queryFn: () => getState({}),
+    refetchInterval: watch ? 60_000 : false,
     staleTime: 10_000,
   });
 
   useEffect(() => {
-    return subscribeMoonphaseBus(hostId, (ev) => {
-      if (ev.type === "updated") {
-        void queryClient.invalidateQueries({ queryKey });
-      }
-    });
-  }, [hostId, queryClient, queryKey]);
+    // Many workspace badges can observe the same cache. Coalesce scan bursts.
+    return watchHost(hostId, queryClient);
+  }, [hostId, queryClient]);
 
   return query;
-}
-
-export function useMoonphaseMutations(hostId: string) {
-  const queryClient = useQueryClient();
-  const queryKey = moonphaseStateQueryKey(hostId);
-  const applyState = (state: MoonStateSnapshot) => {
-    queryClient.setQueryData(queryKey, state);
-  };
-
-  const syncProjectsRpcFn = useRpc(syncPaseoProjectsRpc);
-  const syncSignalsRpcFn = useRpc(syncProjectSignalsRpc);
-  const upsertProjectRpcFn = useRpc(upsertProjectRpc);
-  const deleteProjectRpcFn = useRpc(deleteProjectRpc);
-  const logProgressRpcFn = useRpc(logProgressRpc);
-  const updateEntryRpcFn = useRpc(updateProgressEntryRpc);
-  const deleteEntryRpcFn = useRpc(deleteProgressEntryRpc);
-  const reviewProposalRpcFn = useRpc(reviewProposalRpc);
-  const upsertMilestoneRpcFn = useRpc(upsertMilestoneRpc);
-  const deleteMilestoneRpcFn = useRpc(deleteMilestoneRpc);
-  const exportBackupRpcFn = useRpc(exportBackupRpc);
-  const importBackupRpcFn = useRpc(importBackupRpc);
-
-  const syncProjects = useMutation({
-    mutationFn: (input: Parameters<typeof syncProjectsRpcFn>[0]) => syncProjectsRpcFn(input),
-    onSuccess: (res) => applyState(res.state),
-  });
-  const syncSignals = useMutation({
-    mutationFn: (input: Parameters<typeof syncSignalsRpcFn>[0]) => syncSignalsRpcFn(input),
-    onSuccess: (res) => applyState(res.state),
-  });
-  const upsertProject = useMutation({
-    mutationFn: (input: Parameters<typeof upsertProjectRpcFn>[0]) => upsertProjectRpcFn(input),
-    onSuccess: (res) => applyState(res.state),
-  });
-  const deleteProject = useMutation({
-    mutationFn: (input: Parameters<typeof deleteProjectRpcFn>[0]) => deleteProjectRpcFn(input),
-    onSuccess: (res) => applyState(res.state),
-  });
-  const logProgress = useMutation({
-    mutationFn: (input: Parameters<typeof logProgressRpcFn>[0]) => logProgressRpcFn(input),
-    onSuccess: (res) => applyState(res.state),
-  });
-  const updateEntry = useMutation({
-    mutationFn: (input: Parameters<typeof updateEntryRpcFn>[0]) => updateEntryRpcFn(input),
-    onSuccess: (res) => applyState(res.state),
-  });
-  const deleteEntry = useMutation({
-    mutationFn: (input: Parameters<typeof deleteEntryRpcFn>[0]) => deleteEntryRpcFn(input),
-    onSuccess: (res) => applyState(res.state),
-  });
-  const reviewProposal = useMutation({
-    mutationFn: (input: Parameters<typeof reviewProposalRpcFn>[0]) => reviewProposalRpcFn(input),
-    onSuccess: (res) => applyState(res.state),
-  });
-  const upsertMilestone = useMutation({
-    mutationFn: (input: Parameters<typeof upsertMilestoneRpcFn>[0]) => upsertMilestoneRpcFn(input),
-    onSuccess: (res) => applyState(res.state),
-  });
-  const deleteMilestone = useMutation({
-    mutationFn: (input: Parameters<typeof deleteMilestoneRpcFn>[0]) => deleteMilestoneRpcFn(input),
-    onSuccess: (res) => applyState(res.state),
-  });
-  const exportBackup = useMutation({
-    mutationFn: (input: Parameters<typeof exportBackupRpcFn>[0]) => exportBackupRpcFn(input),
-  });
-  const importBackup = useMutation({
-    mutationFn: (input: Parameters<typeof importBackupRpcFn>[0]) => importBackupRpcFn(input),
-    onSuccess: (res) => applyState(res.state),
-  });
-
-  return {
-    syncProjects,
-    syncSignals,
-    upsertProject,
-    deleteProject,
-    logProgress,
-    updateEntry,
-    deleteEntry,
-    reviewProposal,
-    upsertMilestone,
-    deleteMilestone,
-    exportBackup,
-    importBackup,
-  };
 }

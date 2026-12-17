@@ -102,6 +102,7 @@ test("MoonphaseStore persists atomically, survives cold reload, derives mileston
 
     const { project } = store.upsertProject({
       name: "月相仪",
+      tracked: true,
       summary: "跨项目长期进度观测",
       progressMode: "milestones",
       rootPath: "C:\\_MY_WORK\\paseo-moonphase",
@@ -257,7 +258,7 @@ test("server entry loads cleanly, registers all RPCs/hooks/tools, serves live st
 
     cleanup = contributeServer(mockServer);
     assert.equal(settingsRegistered, true);
-    assert.equal(handlers.size, 14); // 13 RPCs + 1 subscription
+    assert.equal(handlers.size, 15); // 14 RPCs + 1 subscription
     assert.equal(hooks.has("agent.open.before"), true);
     assert.equal(hooks.has("workspace.create.after"), true);
     assert.equal(hooks.has("agent.turn.after"), true);
@@ -325,6 +326,14 @@ test("server entry loads cleanly, registers all RPCs/hooks/tools, serves live st
     assert.match(readRes.text, /60%/);
     assert.equal(received.some((e) => e.type === "updated"), true);
 
+    const ctx = { agent: { id: "agent-1", cwd: fakeProjectDir }, paseo: mockPaseo, signal: abort.signal };
+    const tracking = openRes.tools.find(t => t.name === "moonphase_upsert_project");
+    assert.match((await getTool.execute({includeAll:true}, ctx)).text, /No tracked/);
+    assert.match((await getTool.execute({includeCandidates:true}, ctx)).text, /untracked.*DemoProject/);
+    const target = {projectId:initial.projects[0].id, name:"DemoProject"};
+    assert.match((await tracking.execute({...target, tracked:true}, ctx)).text, /tracking on/);
+    assert.match((await getTool.execute({includeAll:true}, ctx)).text, /DemoProject/);
+
     // Passive turn hook records activity pulse
     await hooks.get("agent.turn.after")(
       {
@@ -337,6 +346,12 @@ test("server entry loads cleanly, registers all RPCs/hooks/tools, serves live st
     const afterTurn = await handlers.get("moonphase.state.get")({}, { paseo: mockPaseo });
     assert.equal(afterTurn.pulses.length, 1);
     assert.equal(afterTurn.pulses[0].turns, 1);
+    assert.match((await tracking.execute({...target, tracked:false}, ctx)).text, /tracking off/);
+    assert.match((await getTool.execute({includeAll:true}, ctx)).text, /No tracked/);
+    assert.match((await getTool.execute({projectId:target.projectId}, ctx)).text, /60%/);
+    await tracking.execute({...target, summary:"新的摘要"}, ctx);
+    await tracking.execute({name:"Other"}, ctx);
+    assert.match((await getTool.execute({includeAll:true}, ctx)).text, /No tracked/);
 
     abort.abort();
     await subPromise;
@@ -354,7 +369,7 @@ test("server entry loads cleanly, registers all RPCs/hooks/tools, serves live st
   }
 });
 
-test("client entry registers plain-function components, slash /moon command, and cleans up cleanly", async () => {
+test("client entry registers read-only components, and cleans up cleanly", async () => {
   const bundled = await build({
     absWorkingDir: root,
     entryPoints: ["index.client.tsx"],
@@ -462,35 +477,169 @@ test("client entry registers plain-function components, slash /moon command, and
   assert.equal(registered.workspacePanels.length, 1);
   assert.equal(registered.rowBadges.length, 1);
   assert.equal(registered.commands.length, 2);
-  assert.equal(registered.slashCommands.length, 1);
-  assert.equal(registered.settingsScreens.length, 1);
-
-  // Test /moon slash command execution
-  const rpcCalls = [];
-  await registered.slashCommands[0].onSubmit({
-    args: "完成首版打包自检 80% #milestone",
-    workspace: {
-      id: "ws-1",
-      projectId: "proj-1",
-      projectDisplayName: "paseo-moonphase",
-      projectRootPath: "C:\\_MY_WORK\\paseo-moonphase",
-      directory: "C:\\_MY_WORK\\paseo-moonphase",
-      name: "main",
-    },
-    async rpc(contract, input) {
-      rpcCalls.push({ name: contract.name, input });
-      return {};
-    },
-    openScreen() {},
-  });
-  assert.equal(rpcCalls.length, 1);
-  assert.equal(rpcCalls[0].name, "moonphase.progress.log");
-  assert.equal(rpcCalls[0].input.title, "完成首版打包自检");
-  assert.equal(rpcCalls[0].input.progressAfter, 80);
-  assert.equal(rpcCalls[0].input.kind, "milestone");
-  assert.equal(rpcCalls[0].input.source, "slash");
+  assert.equal(registered.slashCommands.length, 0);
+  assert.equal(registered.settingsScreens.length, 0);
 
   cleanup();
   assert.equal(subCleaned, true);
-  assert.equal(removedCount, 8);
+  assert.equal(removedCount, 6);
+});
+
+test("Activity, missing data and proposed percentages do not invent completion", async () => {
+  const {projectProgress} = await import(repoUrl("client/progress.ts"));
+  const dir = mkdtempSync(join(tmpdir(), "moonphase-reader-"));
+  const store = new MoonphaseStore(join(dir, "data.json"));
+  try {
+    const {project} = store.upsertProject({name:"Existing", tracked:true});
+    const get = () => projectProgress(store.snapshot(), store.snapshot().projects[0]);
+    store.proposeProgress({projectId:project.id, title:"待核实", suggestedProgress:90});
+    assert.equal(get().status, "unknown");
+    assert.equal(get().percent, null);
+    const digest = (iso, title) => store.applyGitSyncResult(project.id, {
+      dailyCommits: new Map(), latestCommitAt: iso, entries: [
+        {dedupeKey:"git:day:demo", title, occurredAt:iso, kind:"checkpoint"},
+      ],
+    });
+    digest("2026-12-17T01:00:00Z", "添加照片");
+    digest("2026-12-17T02:00:00Z", "添加相册");
+    assert.equal(get().status, "updated");
+    assert.equal(get().percent, null);
+    assert.equal(get().entries.length, 1);
+    assert.equal(get().latest.title, "添加相册");
+    store.upsertMilestone({projectId:project.id, title:"整理", status:"planned"});
+    store.upsertMilestone({projectId:project.id, title:"预览", status:"done"});
+    assert.equal(get().percent, 50);
+    store.logProgress({projectId:project.id, title:"进度已重新估算", progressAfter:35, occurredAt:"2027-01-01"});
+    assert.equal(get().percent, 35);
+    assert.equal(get().status, "active");
+    assert.equal(store.snapshot().proposals[0].status, "pending");
+  } finally {
+    store.dispose();
+    rmSync(dir, {recursive:true, force:true});
+  }
+});
+
+test("Legacy projects remain candidates until chosen, with all history retained across reload and merge", async () => {
+  const {workspaceProject} = await import(repoUrl("client/progress.ts"));
+  const dir = mkdtempSync(join(tmpdir(), "moonphase-tracking-"));
+  const file = join(dir, "ledger.json");
+  try {
+    const seed = new MoonphaseStore(file);
+    const parent = seed.upsertProject({name:"Same", rootPath:dir}).project;
+    const child = seed.upsertProject({name:"Same", tracked:true, rootPath:join(dir,"nested")}).project;
+    const id = child.id;
+    seed.upsertMilestone({projectId:id,title:"计划",status:"done"});
+    seed.logProgress({projectId:id,title:"进展",progressAfter:71});
+    seed.proposeProgress({projectId:id,title:"建议"});
+    seed.recordActivityPulse({projectId:id},"turn");
+    const old = JSON.parse(seed.exportBackup().json);
+    seed.dispose();
+    for (const p of old.projects) delete p.tracked;
+    writeFileSync(file, JSON.stringify(old));
+    const store = new MoonphaseStore(file);
+    assert.ok(store.snapshot().projects.every(p => !p.tracked));
+    const choose = (projectId,tracked) => store.setTracking([{projectId,tracked}]);
+    choose(parent.id,true);
+    assert.equal(workspaceProject(store.snapshot().projects,{directory:child.rootPath}),undefined);
+    assert.throws(() => store.setTracking([{projectId:id,tracked:true},{projectId:"missing",tracked:true}]));
+    assert.equal(store.snapshot().projects.find(p=>p.id===id).tracked,false);
+    choose(id,true);
+    assert.equal(workspaceProject(store.snapshot().projects,{directory:child.rootPath}).id,id);
+    choose(id,false);
+    store.syncProjects([{name:child.name,paseoProjectId:"nested",rootPath:child.rootPath}]);
+    assert.equal(store.recordActivityPulse({rootPath:child.rootPath},"turn"),false);
+    assert.doesNotMatch(store.exportBackup().markdown,/完成里程碑：计划/);
+    store.dispose();
+    const restored = new MoonphaseStore(file);
+    assert.equal(restored.snapshot().projects.find(p=>p.id===id).tracked,false);
+    restored.setTracking([{projectId:id,tracked:true}]);
+    old.projects[1].updatedAt = "2099-01-01";
+    restored.importBackup(JSON.stringify(old),"merge");
+    const current = restored.snapshot();
+    assert.equal(current.projects.find(p=>p.id===id).tracked,true);
+    assert.equal(current.projects.find(p=>p.id===id).progress,71);
+    for (const key of ["entries","milestones","pulses","snapshots","proposals"]) {
+      const sorted = list => [...list].sort((a,b) => (a.id ?? a.date).localeCompare(b.id ?? b.date));
+      assert.deepEqual(sorted(current[key]),sorted(old[key]));
+    }
+    restored.dispose();
+  } finally {
+    rmSync(dir,{recursive:true,force:true});
+  }
+});
+
+test("Client progress bucket classification and multi-key sorting behave deterministically", async () => {
+  const {
+    defaultSortDirection,
+    isProjectCompleted,
+    projectBucket,
+    projectProgress,
+    sortProjects,
+  } = await import(repoUrl("client/progress.ts"));
+  const dir = mkdtempSync(join(tmpdir(), "moonphase-sort-"));
+  const file = join(dir, "ledger.json");
+  try {
+    let clock = "2026-12-10T10:00:00Z";
+    const store = new MoonphaseStore(file, () => new Date(clock));
+    const pAlpha = store.upsertProject({ name: "Alpha", tracked: true, progress: 0 }).project;
+    store.logProgress({ projectId: pAlpha.id, title: "推进 A", progressAfter: 40, occurredAt: "2026-12-10T10:00:00Z" });
+    clock = "2026-12-16T10:00:00Z";
+    const pBeta = store.upsertProject({ name: "Beta", tracked: true, progress: 0 }).project;
+    store.logProgress({ projectId: pBeta.id, title: "推进 B", progressAfter: 85, occurredAt: "2026-12-16T10:00:00Z" });
+    clock = "2026-12-05T10:00:00Z";
+    const pGamma = store.upsertProject({ name: "Gamma", tracked: true }).project;
+    clock = "2026-12-01T10:00:00Z";
+    const pDone = store.upsertProject({ name: "Delta", tracked: true, progress: 0 }).project;
+    store.logProgress({ projectId: pDone.id, title: "完工 D", progressAfter: 100, phaseAfter: "full_moon", occurredAt: "2026-12-01T10:00:00Z" });
+    const pFullNoPct = store.upsertProject({ name: "Epsilon", tracked: true, phase: "full_moon" }).project;
+    clock = "2026-12-12T10:00:00Z";
+    const pPaused = store.upsertProject({ name: "Zeta", tracked: true, progress: 0 }).project;
+    store.logProgress({ projectId: pPaused.id, title: "暂缓 Z", progressAfter: 60, phaseAfter: "waning", occurredAt: "2026-12-12T10:00:00Z" });
+
+    const snap = store.snapshot();
+    const items = snap.projects.map((p) => projectProgress(snap, p));
+    const byId = new Map(items.map((item) => [item.project.id, item]));
+
+    assert.equal(isProjectCompleted(byId.get(pAlpha.id)), false);
+    assert.equal(projectBucket(byId.get(pAlpha.id)), "active");
+    assert.equal(isProjectCompleted(byId.get(pGamma.id)), false);
+    assert.equal(isProjectCompleted(byId.get(pPaused.id)), false);
+    assert.equal(isProjectCompleted(byId.get(pDone.id)), true);
+    assert.equal(projectBucket(byId.get(pDone.id)), "completed");
+    assert.equal(isProjectCompleted(byId.get(pFullNoPct.id)), true);
+
+    assert.equal(defaultSortDirection("recent"), "desc");
+    assert.equal(defaultSortDirection("progress"), "desc");
+    assert.equal(defaultSortDirection("name"), "asc");
+
+    const active = items.filter((item) => !isProjectCompleted(item));
+    assert.deepEqual(
+      sortProjects(active, "recent", "desc", false).map((i) => i.project.name),
+      ["Beta", "Zeta", "Alpha", "Gamma"],
+    );
+    assert.deepEqual(
+      sortProjects(active, "recent", "asc", false).map((i) => i.project.name),
+      ["Alpha", "Zeta", "Beta", "Gamma"],
+    );
+    assert.deepEqual(
+      sortProjects(active, "progress", "desc", false).map((i) => i.project.name),
+      ["Beta", "Zeta", "Alpha", "Gamma"],
+    );
+    assert.deepEqual(
+      sortProjects(active, "progress", "asc", false).map((i) => i.project.name),
+      ["Alpha", "Zeta", "Beta", "Gamma"],
+    );
+    assert.deepEqual(
+      sortProjects(active, "name", "asc", false).map((i) => i.project.name),
+      ["Alpha", "Beta", "Gamma", "Zeta"],
+    );
+    assert.deepEqual(
+      sortProjects(active, "name", "desc", false).map((i) => i.project.name),
+      ["Zeta", "Gamma", "Beta", "Alpha"],
+    );
+
+    store.dispose();
+  } finally {
+    rmSync(dir, { recursive: true, force: true });
+  }
 });

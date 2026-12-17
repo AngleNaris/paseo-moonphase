@@ -3,18 +3,10 @@ import { MOONPHASE_SVG_ICON } from "./client/icons";
 import { moonphaseMessages } from "./client/i18n";
 import { MoonphaseRowBadge } from "./client/MoonphaseRowBadge";
 import { MoonphaseScreen } from "./client/MoonphaseScreen";
-import { MoonphaseSettingsScreen } from "./client/MoonphaseSettingsScreen";
 import { MoonphaseSidebarItem } from "./client/MoonphaseSidebarItem";
 import { MoonphaseWorkspacePanel } from "./client/MoonphaseWorkspacePanel";
 import { publishMoonphaseEvent } from "./client/store";
-import {
-  logProgressRpc,
-  moonphaseEventsSubscription,
-  syncProjectSignalsRpc,
-  upsertMilestoneRpc,
-  upsertProjectRpc,
-} from "./shared/contracts";
-import { parseSlashMoonInput } from "./shared/moonphase";
+import { moonphaseEventsSubscription } from "./shared/contracts";
 
 export default function contribute(client: PluginClientContext) {
   let disposed = false;
@@ -53,7 +45,7 @@ export default function contribute(client: PluginClientContext) {
         },
       );
     } catch {
-      // Ignore if subscription is unavailable during host bootstrap.
+      if (!disposed) retryTimer = setTimeout(connectStream, 5_000);
     }
   };
 
@@ -72,14 +64,7 @@ export default function contribute(client: PluginClientContext) {
     if (!hostId && props.host.id) {
       hostId = props.host.id;
     }
-    return (
-      <MoonphaseScreen
-        {...props}
-        onOpenSettings={() => {
-          client.openSettings("moonphase-settings");
-        }}
-      />
-    );
+    return <MoonphaseScreen {...props} />;
   }
 
   const removeScreen = client.addScreen({
@@ -136,61 +121,6 @@ export default function contribute(client: PluginClientContext) {
     },
   });
 
-  const removeSlash = client.addSlashCommand({
-    name: "moon",
-    description: moonphaseMessages.message("plugin.slashDesc"),
-    argumentHint: moonphaseMessages.message("plugin.slashHint"),
-    context: "workspace",
-    async onSubmit({ args, workspace, rpc, openScreen }) {
-      const trimmed = args.trim();
-      if (!trimmed) {
-        openScreen({ screenId: "moonphase" });
-        return;
-      }
-      if (/^sync$/i.test(trimmed)) {
-        await rpc(syncProjectSignalsRpc, { includeGit: true, includeStarcode: true });
-        return;
-      }
-      const msMatch = /^(?:ms|milestone|里程碑)\s+(.+)$/i.exec(trimmed);
-      if (msMatch?.[1]) {
-        const up = await rpc(upsertProjectRpc, {
-          name: workspace.projectDisplayName || workspace.name,
-          paseoProjectId: workspace.projectId,
-          rootPath: workspace.projectRootPath || workspace.directory,
-        });
-        await rpc(upsertMilestoneRpc, {
-          projectId: up.project.id,
-          title: msMatch[1].trim(),
-          status: "planned",
-        });
-        return;
-      }
-      const parsed = parseSlashMoonInput(trimmed);
-      if (!parsed.title) {
-        openScreen({ screenId: "moonphase" });
-        return;
-      }
-      await rpc(logProgressRpc, {
-        paseoProjectId: workspace.projectId,
-        projectName: workspace.projectDisplayName || workspace.name,
-        rootPath: workspace.projectRootPath || workspace.directory,
-        workspaceId: workspace.id,
-        kind: parsed.kind,
-        title: parsed.title,
-        ...(parsed.progress !== undefined ? { progressAfter: parsed.progress } : {}),
-        ...(parsed.phase !== undefined ? { phaseAfter: parsed.phase } : {}),
-        source: "slash",
-      });
-    },
-  });
-
-  const removeSettings = client.addSettingsScreen({
-    id: "moonphase-settings",
-    title: moonphaseMessages.message("plugin.settingsTitle"),
-    icon: MOONPHASE_SVG_ICON,
-    Component: MoonphaseSettingsScreen,
-  });
-
   return () => {
     disposed = true;
     if (retryTimer) {
@@ -202,8 +132,6 @@ export default function contribute(client: PluginClientContext) {
     } catch {
       // Ignore subscription cleanup failure on teardown.
     }
-    removeSettings();
-    removeSlash();
     removeOpenPanelCmd();
     removeOpenCmd();
     removeRowBadge();

@@ -1,52 +1,40 @@
-# KFL Visual & Interaction Spec — 月相仪 · Moonphase (`paseo-moonphase`)
+# 月相仪项目视图
 
-## 1. Scope & Visual Path
+## 视觉基线与边界（KFL Inherit · 静夜月相）
 
-- **Mode**: Build (v0.1.0 initial plugin UI + v0.2.0 Pending Proposals Inbox, Entry Correction Modal & Automated Signal Capture Settings)
-- **Visual Path**: **Inherit** — strictly inherits Paseo host theme tokens (`theme.colors.*` + `theme.fontSize.*`) and FanFrame/Paseo dark & light surface grammar. No standalone visual system or decorative marketing shell.
-- **Target Platforms**: Paseo Desktop / Web (wide `1440×900`, standard `1200×800`, compact/narrow `480×860`), plus cross-platform React Native compatibility (iOS / Android layout via `layout.compact`).
-- **UI Languages**: Simplified Chinese (`zh-CN`) and English (`en`) via `defineTranslations`.
+- **视觉路径**：Inherit（沿用宿主 Paseo 与繁界 `theme.colors` / `theme.fontSize` 体系，深浅主题与圆角/直角几何均兼容）。
+- **明确禁令（INT-3a）**：全界面禁止使用左侧描边 / 左边框竖条 / 侧边强调色条（包括项目选中项、卡片、标题、提示条、展开记录等）；选中与层级改用全周 1px 细边框、克制底色层次与语义明暗区分。
+- **克制神秘气质（COL-1 / COL-2 / ICO-3）**：以月银紫与星雾蓝作为低饱和夜色点缀，配合正方形外框插件图标、双线菱形装饰详情大月相徽章、四分相位刻度进度条和矢量天象时间线节点（四角星/月环/空心菱形/蚀环/星点），不堆叠发光特效、大面积渐变或无意义装饰。
+- **去重表达与图标语义（MIN-1 / STA-4）**：月相状态仅由月相图标传达，列表副行与详情头部不再重复书写「新月/娥眉/上弦/盈凸/满月/休眠」文字；「进行中」Tab 下普通进行中项目与详情头部不再重复显示「进行中」，「已完成」Tab 下不再重复显示「计划已完成」，仅保留「遇到困难」「有动态」「已暂停」「暂无记录」及进度百分比等有决策价值的文本。
+- **控件、对齐与对称动效铁律（ALN-21 / ALN-22 / MOT-1 / MOT-2 / MOT-5 / MIN-5 / MIN-7 / INT-2 / ICO-1 / CON-6）**：
+  - 所有折叠、排序方向与操作图标使用矢量图标，禁止 Unicode 符号替代；图标不超过图元级复杂度。
+  - 非 hover 静态状态下所有元素即严格对齐：取消独立总项目数顶栏行，侧栏首行将「进行中 / 已完成」双 Tab 组与 30×30 纯图标「管理项目」按钮同高并列，与第二行排序条及 30×30 排序方向按钮共享完全一致的左右边界与中缝；窄屏进入详情时仅展示轻量返回/图标管理栏；详情区「时间线」与右侧「项目计划 / 分发准备」共用固定 41px 等高顶栏与统一 18px 标题行高，查找记录搜索框（28px）在顶栏右上角保持上/下/右三向等距 6px 且中线与左右标题严格齐平，日期列左缘与时间线标题齐平、含展开箭头行的右侧列与搜索框右缘静态齐平；时间线行末展开箭头相对摘要块静态垂直居中，hover 与展开态零横向漂移。
+  - 展开/收起对称动效：时间线详情与窄屏计划面板的展开与收起均采用对称 200ms `cubic-bezier(0.4, 0, 0.2, 1)` 高度与透明度过渡，并配合箭头 `0deg ↔ 90deg` 同步旋转，支持中途快速反转且尊重 `prefers-reduced-motion: reduce`。
+  - 紧凑空间布局：压实页头、侧栏条目（单行精炼摘要）、英雄区、时间线行高与管理列表占位，提升一屏信息密度同时保持清晰可读。
+  - 独立一行多按钮（如「取消 / 保存选择」、双状态 Tab、三档排序项）保持等宽占满整行且间距固定；展开/收起记录或计划时横向位置零偏移。
+  - 禁止焦点外框与阴影环（仅用既有边框/文字/底色克制变化）；重复条目不常驻操作按钮墙，搜索清除按钮仅在有输入时按需浮现。
+  - 文案去工程黑话，面向用户保持克制清晰。
+- **复用组件路径（REU-10）**：`client/icons.ts`、`client/web.ts`、`client/progress.ts`、`client/ProjectReadout.tsx`（含共享 `Action` / `Search` / `Notice` / `ink`）、`client/MoonphaseScreen.tsx`、`client/TrackingPicker.tsx`、`client/MoonphaseWorkspacePanel.tsx`。
 
-## 2. Visual Intent, Hierarchy & Anti-Slop Contract
+## 选择项目
 
-- **Primary Task**: Understand long-horizon progress across all projects at a glance (which projects moved, which stalled, how completion evolved over 30d/90d/180d/all), inspect a project's milestones and trajectory, and record a new checkpoint in under 5 seconds.
-- **Color Roles (`COL-1`–`COL-4`)**:
-  - Canvas: `theme.colors.surface0`
-  - Structural surfaces / cards / chart frames: `theme.colors.surface1` / `theme.colors.surface2` with crisp `1px` `theme.colors.border`
-  - Primary ink: `theme.colors.foreground`; secondary metadata: `theme.colors.foregroundMuted`
-  - Active accent & progress fill: `theme.colors.accent` / `theme.colors.accentForeground`
-  - Semantic status strictly reserved for real states: `statusSuccess` (shipped/milestone done), `statusWarning` (stagnant > threshold days), `statusDanger` (blocker / storage error). Zero decorative status dots (`STA-2`).
-- **Copy Contract (`CON-6`, `CON-7`)**:
-  - Restrained, domain-native wording (`总览`, `时间线`, `推进节律`, `进度走势`, `里程碑`, `记录进展`, `久未推进`).
-  - Zero software-engineering jargon or system telemetry on primary screens.
-- **Focus & Borders (`INT-2`, `INT-3`, `INT-3a`)**:
-  - Zero browser/RNW `outline` or `box-shadow` focus rings (`outlineStyle: "none", outlineWidth: 0, boxShadow: "none"` on web).
-  - Focus feedback uses restrained existing border/text/icon color shift only. No injected left accent stripes or ornamental underlines.
+- 「管理项目」按名称或路径查找，勾选后保存。批量提交只包含本次改动，取消不写入选择。空列表仍提供入口。
+- 沿用第二版账本，新增项目属性 `tracked`。旧记录没有跟踪意愿信息，缺省为未选中。自动发现仅登记候选。助手新建项目时须明确指定跟踪，单独记录进展不改变选择。归档和跟踪彼此独立。
+- 取消跟踪不删数据。合并备份时保留本地选择，完整恢复时使用备份的选择。JSON 备份包含全部历史，复盘报告仅包含跟踪中的项目。
+- 助手通过 `moonphase_get_progress` 的 `includeCandidates` 查看候选，用 `moonphase_upsert_project` 传入 `name`、`projectId` 和 `tracked`。重名时使用项目编号。独立 MCP 支持相同参数。命令行使用 `get --candidates` 和 `project --name <名称> --project-id <编号> --tracked true|false`。
 
-## 3. Action-Frequency Tiering (`MIN-7`)
+## 查看进展
 
-| Region | Tier 1 (Persistent, max 2–3) | Tier 2 (Contextual / Hover 0px-shift) | Tier 3 (Overflow `⋯` / Modal / Settings) |
-| --- | --- | --- | --- |
-| Main Header | Primary `+ 记录进展`, Secondary `同步信号` / `同步项目` | — | `⋯` 菜单：`新建项目`、`同步真实信号`、`导出 Markdown 复盘`、`导出 JSON 备份`、`导入备份`、`显示已归档`、`插件设置` |
-| Pending Proposals Inbox | `采纳` / `调整` / `忽略` inline on pending proposals (only shown when pending > 0) | — | `EditEntryModal` (调整并采纳进展提议) |
-| Project Row | Click row → open Project Detail | Hover/focus reveals quick `+` checkpoint & `⋯` action trigger inside a fixed-width slot (`0px` shift); compact shows `⋯` | Project `⋯` modal/menu: `编辑项目`、`调整月相`、`打开工作区`、`归档/恢复`、`删除项目` |
-| Timeline Row | Click project chip → Project Detail | Hover/focus reveals `编辑` + `删除` inside fixed slot (`0px` shift) | `EditEntryModal` (修正进展记录) |
-| Modal Footer | Equal-width dedicated row (`ALN-22`): `取消` + primary submit | — | — |
-| Workspace Panel | Primary `+ 记录进展`, Secondary `全景视图` | Milestone checkbox toggle inline + inline pending proposal `采纳` / `忽略` | Project link / quick phase selector |
-| Settings Screen | General preferences + Automated Signal Capture (`会话捕获模式`、`Git 同步`、`Starcode 同步`、`同步周期`、`停滞提醒`) | — | Manual `立即同步真实信号` / `立即扫描 Paseo 项目` |
+- **状态筛选（Tab 切换）**：侧栏默认选中「进行中」Tab，展示未完成的项目（进行中、有动态、遇到困难、已暂停、暂无记录）；「已完成」项目归入独立「已完成」Tab（依据既有进度与月相字段：进度达 100% 且非阻塞/暂停，或无数值进度但已明确处于满月阶段 `full_moon`）。两枚 Tab 实时展示各自数量；若直达已完成项目则自动切入对应 Tab，空 Tab 提供一键切换另一 Tab。
+- **列表排序**：提供「最近更新」（默认降序）、「进度」（默认高→低，无明确百分比项排末尾）、「名称」（默认升序，中英文自然排序）三档切换，并配同高升/降序方向切换按钮。
+- **详情与时间线**：宽屏并排显示项目列表、所选项目时间线和项目计划；空间不足时折叠计划，窄屏由项目列表进入详情。时间线按本地日期倒序展示，支持查找和展开详情，每次显示 50 条并可继续查看更早记录。工作区沿用同一详情视图。
 
-## 4. Reused Host Primitives (`REU-10`, `REU-11`)
+只有明确比例或可计数的计划才显示进度条。标有分发准备的比例仅代表分发计划。旧提议不会自动采纳，版本活动不折算为完成比例。
 
-- `@getpaseo/plugin/client/ui`: `Icon`, `Modal`, `ScrollView`, `SidebarRow`, `WorkspaceRowBadge`, `Loading`, `SettingsSection`, `SettingsCard`, `SettingsSwitch`, `SettingsSelect`, `SettingsInput`, `SettingsAction`, `useToast`.
-- `react-native`: `View`, `Text`, `Pressable`, `TextInput`, `StyleSheet`, `Platform`.
-- Glyph-grade custom SVG icons (`ICO-3`): `MOONPHASE_SVG_ICON` and 6 moon-phase geometric SVGs (`<= 4` primitives each, `viewBox="0 0 24 24"`, `currentColor`).
+## 自动更新
 
-## 5. Verification Plan (`VER-1`, `VER-1a`, `VER-2`)
+首次订阅或读取后扫描已选项目，默认每 30 分钟更新。会话记录、工作区活动、Git、Starcode、提醒和工作区角标均遵循跟踪选择。主动记录可继续写入未跟踪项目的历史，不会重新开启自动跟踪。已关闭的来源保持关闭。断线时保留已有记录并重试。
 
-- **ENG**: `npm run typecheck`, `npm test`, dual-runtime `esbuild` bundle boundary audit, `rg` DOM-leak audit on `client/`.
-- **DATA**: Real atomic JSON persistence, cold-reload hydration, corrupt-file backup recovery, cross-process `fs.watch` + `mtimeMs:size` synchronization, Git/Starcode read-only signal sync, turn extraction + `dedupeKey` idempotency, Proposal inbox accept/dismiss suppression, JSON import/export, Markdown report export, subscription push, standalone stdio MCP (`bin/moonphase-mcp.mjs`), CLI (`bin/moonphase-cli.mjs`), and slash/agent-tool execution.
-- **VIS + FLOW**: Offline Playwright harness rendering the real React client components backed by a real in-process `MoonphaseStore` across:
-  - Dark & Light themes (FanFrame Dark `#1c1e23` and FanFrame Light `#f7f8fa`)
-  - Wide desktop (`1440×900`), standard desktop (`1200×800`), compact narrow (`480×860`), settings (`960×820`)
-  - All primary views & states: Overview (pending proposals inbox + rhythm heatmap + trajectory chart + project list), Timeline (grouped by month + kind filter + source badges + entry edit/delete), Project Detail (project proposals + trajectory + milestone checklist + project timeline), Workspace Panel (inline proposal review + quick check-in), Settings Screen (general + automated signal capture), Log Progress Modal, Edit Entry / Review Proposal Modal, Overflow Menu, Empty State, and interactive mutations.
-  - Screenshots (`01`–`09`) saved in non-hidden `docs/screenshots/` and inspected pixel-by-pixel.
+## 验证
+
+执行 `npm run typecheck`、`npm run build`、`node --test --test-concurrency=1 tests/*.test.mjs`。运行 `npm run shots` 可用隔离测试库生成示例截图到 `docs/review-shots/`。指定 `MOONPHASE_SNAPSHOT` 时只在副本中选择和展示项目，请勿公开包含私人内容的截图。

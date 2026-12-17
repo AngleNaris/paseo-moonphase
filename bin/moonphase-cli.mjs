@@ -2,10 +2,10 @@
 /**
  * Zero-dependency CLI for writing/syncing Moonphase progress from scripts, git hooks, or external agents.
  * Usage:
- *   node bin/moonphase-cli.mjs get [--project <name>] [--all] [--json]
+ *   node bin/moonphase-cli.mjs get [--project <name>] [--all] [--candidates] [--json]
  *   node bin/moonphase-cli.mjs log --project <name> --title <summary> [--progress <0-100>] [--kind <kind>] [--phase <phase>] [--dedupe-key <key>] [--detail <text>] [--date <YYYY-MM-DD>] [--json]
  *   node bin/moonphase-cli.mjs milestone --project <name> --title <title> [--status planned|in_progress|done] [--target <YYYY-MM-DD>] [--json]
- *   node bin/moonphase-cli.mjs project --name <name> [--summary <text>] [--phase <phase>] [--progress <0-100>] [--root <path>] [--json]
+ *   node bin/moonphase-cli.mjs project --name <name> [--tracked true|false] [--summary <text>] [--phase <phase>] [--progress <0-100>] [--root <path>] [--json]
  *   node bin/moonphase-cli.mjs sync [--project <name>] [--days <n>] [--json]
  *   node bin/moonphase-cli.mjs proposal --id <proposalId> --action accept|dismiss [--title <text>] [--progress <0-100>] [--json]
  */
@@ -46,10 +46,10 @@ try {
   if (!cmd || cmd === "help" || flags.help) {
     console.log(
       "Usage: moonphase-cli <get|log|milestone|project|sync|proposal> [options]\n" +
-        "  get       --project <name> | --all [--json]\n" +
+        "  get       --project <name> | --all | --candidates [--json]\n" +
         "  log       --project <name> --title <summary> [--progress 0-100] [--kind checkpoint|milestone|phase_change|blocker|decision] [--dedupe-key <key>] [--json]\n" +
         "  milestone --project <name> --title <title> [--status planned|in_progress|done] [--json]\n" +
-        "  project   --name <name> [--summary <text>] [--phase <phase>] [--progress 0-100] [--root <path>] [--json]\n" +
+        "  project   --name <name> [--tracked true|false] [--summary <text>] [--phase <phase>] [--progress 0-100] [--root <path>] [--json]\n" +
         "  sync      [--project <name>] [--days 180] [--json]\n" +
         "  proposal  --id <proposalId> --action accept|dismiss [--json]",
     );
@@ -60,6 +60,7 @@ try {
       projectName: typeof flags.project === "string" ? flags.project : undefined,
       rootPath: typeof flags.root === "string" ? flags.root : undefined,
       includeAll: Boolean(flags.all),
+      includeCandidates: Boolean(flags.candidates),
     });
   } else if (cmd === "log") {
     result = logProgressAction(storePath, {
@@ -87,7 +88,11 @@ try {
       source: "agent",
     });
   } else if (cmd === "project") {
+    if (flags.tracked !== undefined && !["true", "false"].includes(flags.tracked)) {
+      throw new Error("--tracked requires true or false");
+    }
     result = upsertProjectAction(storePath, {
+      tracked: flags.tracked === undefined ? undefined : flags.tracked === "true",
       projectId: typeof flags["project-id"] === "string" ? flags["project-id"] : undefined,
       name: typeof flags.name === "string" ? flags.name : "",
       summary: typeof flags.summary === "string" ? flags.summary : undefined,

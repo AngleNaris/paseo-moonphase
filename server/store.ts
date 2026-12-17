@@ -97,6 +97,7 @@ export interface UpsertProjectInput {
   readonly summary?: string;
   readonly targetDate?: string | null;
   readonly archived?: boolean;
+  readonly tracked?: boolean;
 }
 
 export interface LogProgressInput {
@@ -392,9 +393,10 @@ export class MoonphaseStore {
           ...(item.rootPath ? { rootPath: item.rootPath } : {}),
           phase: "new_moon",
           progress: 0,
-          progressMode: "manual",
+          progressMode: "milestones",
           summary: "",
           archived: false,
+          tracked: false,
           createdAt: nowIso,
           updatedAt: nowIso,
           lastProgressAt: null,
@@ -441,7 +443,8 @@ export class MoonphaseStore {
           progress: nextProgress,
           progressMode: input.progressMode ?? prev.progressMode,
           summary: input.summary !== undefined ? input.summary.trim().slice(0, 400) : prev.summary,
-          archived: input.archived !== undefined ? input.archived : prev.archived,
+          archived: input.archived ?? prev.archived,
+          tracked: input.tracked ?? prev.tracked,
           updatedAt: nowIso,
           lastProgressAt: progressChanged ? nowIso : prev.lastProgressAt,
           ...(input.paseoProjectId === null
@@ -487,6 +490,7 @@ export class MoonphaseStore {
           summary: (input.summary ?? "").trim().slice(0, 400),
           ...(input.targetDate ? { targetDate: input.targetDate } : {}),
           archived: input.archived ?? false,
+          tracked: input.tracked ?? false,
           createdAt: nowIso,
           updatedAt: nowIso,
           lastProgressAt: initialProgress > 0 ? nowIso : null,
@@ -506,6 +510,21 @@ export class MoonphaseStore {
     }, "project.upsert");
 
     return { project: saved, state: this.snapshot() };
+  }
+
+  setTracking(changes: readonly { projectId: string; tracked: boolean }[]): MoonStateSnapshot {
+    const now = this.now().toISOString();
+    // Apply only the user's edits. Other projects may have changed while the picker was open.
+    this.commit(draft => {
+      const projects = new Map(draft.projects.map(p => [p.id, p]));
+      for (const { projectId, tracked } of changes) {
+        const project = projects.get(projectId);
+        if (!project || project.archived) throw new Error("项目已变更，请重新选择");
+        project.tracked = tracked;
+        project.updatedAt = now;
+      }
+    }, "projects.track");
+    return this.snapshot();
   }
 
   deleteProject(projectId: string): { deleted: boolean; state: MoonStateSnapshot } {
@@ -590,6 +609,7 @@ export class MoonphaseStore {
           progressMode: "manual",
           summary: "",
           archived: false,
+          tracked: false,
           createdAt: occurredAt,
           updatedAt: nowIso,
           lastProgressAt: occurredAt,
@@ -810,7 +830,7 @@ export class MoonphaseStore {
         rootPath: input.rootPath,
         name: input.projectName,
       });
-      if (!project || project.archived) return;
+      if (!project?.tracked || project.archived) return;
 
       const proposal: MoonProposal = {
         id: `prop_${randomUUID().slice(0, 12)}`,
@@ -1133,7 +1153,7 @@ export class MoonphaseStore {
     occurredAtIso?: string,
   ): boolean {
     const project = this.findProjectByMatch(match);
-    if (!project || project.archived) return false;
+    if (!project?.tracked || project.archived) return false;
 
     const nowIso = occurredAtIso ?? this.now().toISOString();
     const dateKey = toDateKey(nowIso);
@@ -1189,7 +1209,7 @@ export class MoonphaseStore {
     this.commit(
       (draft) => {
         const project = draft.projects.find((p) => p.id === projectId);
-        if (!project || project.archived) return;
+        if (!project?.tracked || project.archived) return;
 
         for (const [dateKey, count] of payload.dailyCommits.entries()) {
           if (dateKey < cutoffKey || count <= 0) continue;
@@ -1213,7 +1233,18 @@ export class MoonphaseStore {
 
         for (const item of payload.entries) {
           if (draft.dismissedDedupeKeys.includes(item.dedupeKey)) continue;
-          if (draft.entries.some((e) => e.dedupeKey === item.dedupeKey)) continue;
+          const previous = draft.entries.find(e => e.dedupeKey === item.dedupeKey);
+          if (previous) {
+            // A daily digest is still evolving. Keep the ID and any human corrections.
+            if (previous.source === "git" && !previous.updatedAt &&
+                item.dedupeKey.startsWith("git:day:") && item.occurredAt > previous.occurredAt) {
+              previous.title = item.title.slice(0, 240);
+              previous.detail = item.detail?.slice(0, 2000);
+              previous.evidence = item.evidence?.slice(0, 400);
+              previous.occurredAt = item.occurredAt;
+            }
+            continue;
+          }
           draft.entries.push({
             id: `ent_${randomUUID().slice(0, 12)}`,
             projectId: project.id,
@@ -1278,7 +1309,7 @@ export class MoonphaseStore {
     this.commit(
       (draft) => {
         const project = draft.projects.find((p) => p.id === projectId);
-        if (!project || project.archived) return;
+        if (!project?.tracked || project.archived) return;
 
         for (const ms of payload.milestones) {
           const existing = draft.milestones.find(
@@ -1387,10 +1418,12 @@ export class MoonphaseStore {
     const nowDate = this.now();
     const exportedAt = nowDate.toISOString();
     const json = JSON.stringify(this.data, null, 2);
+    const tracked = this.data.projects.filter(p => p.tracked && !p.archived);
+    const ids = new Set(tracked.map(p => p.id));
     const markdown = buildMarkdownReport(
-      this.data.projects,
+      tracked,
       this.data.milestones,
-      this.data.entries,
+      this.data.entries.filter(e => ids.has(e.projectId)),
       horizon,
       nowDate.getTime(),
     );
@@ -1436,7 +1469,7 @@ export class MoonphaseStore {
       for (const p of incoming.projects) {
         const cur = projMap.get(p.id);
         if (!cur || p.updatedAt > cur.updatedAt) {
-          projMap.set(p.id, p);
+          projMap.set(p.id, cur ? { ...p, tracked: cur.tracked } : p);
           importedProjects += 1;
         }
       }
@@ -1516,10 +1549,10 @@ export class MoonphaseStore {
     if (normPath) {
       const exactPath = draft.projects.find((p) => normalizePathKey(p.rootPath) === normPath);
       if (exactPath) return exactPath;
-      const parentPath = draft.projects.find((p) => {
+      const parentPath = draft.projects.filter((p) => {
         const pKey = normalizePathKey(p.rootPath);
         return Boolean(pKey && normPath.startsWith(`${pKey}/`));
-      });
+      }).sort((a, b) => (b.rootPath?.length ?? 0) - (a.rootPath?.length ?? 0))[0];
       if (parentPath) return parentPath;
     }
     if (match.name?.trim()) {

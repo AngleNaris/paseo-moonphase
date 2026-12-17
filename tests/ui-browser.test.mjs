@@ -1,5 +1,5 @@
 import assert from "node:assert/strict";
-import { existsSync, mkdirSync, mkdtempSync, rmSync } from "node:fs";
+import { copyFileSync, existsSync, mkdirSync, mkdtempSync, rmSync } from "node:fs";
 import { createServer } from "node:net";
 import { tmpdir } from "node:os";
 import { join } from "node:path";
@@ -18,7 +18,7 @@ registerTsLoader();
 
 const root = fileURLToPath(new URL("..", import.meta.url));
 const shotsDir =
-  process.env.MOONPHASE_SHOTS === "1" ? join(root, "docs/screenshots") : null;
+  process.env.MOONPHASE_SHOTS === "1" ? join(root, "docs/review-shots") : null;
 const { MoonphaseStore } = await import(repoUrl("server/store.ts"));
 
 const FIXED_NOW = new Date("2026-12-17T10:00:00.000Z");
@@ -79,14 +79,16 @@ const THEMES = {
 };
 
 function seedSyntheticStore(filePath) {
-  const store = new MoonphaseStore(filePath, () => FIXED_NOW);
+  let setupTime = "2026-12-16T15:00:00Z";
+  const store = new MoonphaseStore(filePath, () => setupTime ? new Date(setupTime) : FIXED_NOW);
 
   // 1. Active polishing project (5 months of progress)
   const { project: pMoon } = store.upsertProject({
+    tracked: true,
     name: "月相仪 · Moonphase",
     paseoProjectId: "proj-moonphase",
     rootPath: "C:\\_MY_WORK\\paseo-moonphase",
-    summary: "面向 Paseo 的跨项目长期进度观测、里程碑与趋势视图插件",
+    summary: "记录各项目的重要进展，方便跨月回顾。",
     phase: "new_moon",
     progress: 0,
     progressMode: "manual",
@@ -95,7 +97,7 @@ function seedSyntheticStore(filePath) {
   store.logProgress({
     projectId: pMoon.id,
     kind: "phase_change",
-    title: "立项并完成 Paseo 插件能力边界调研",
+    title: "确定首版范围，完成 Paseo 插件调研",
     progressAfter: 12,
     phaseAfter: "new_moon",
     occurredAt: "2026-08-18T10:00:00.000Z",
@@ -103,8 +105,8 @@ function seedSyntheticStore(filePath) {
   store.logProgress({
     projectId: pMoon.id,
     kind: "milestone",
-    title: "完成原子落盘存储层与 Zod 数据模型",
-    detail: "支持 Windows 重试原子替换与损坏文件自动备份恢复。",
+    title: "项目进度已支持本地保存",
+    detail: "写入失败时自动重试，遇到损坏的文件会先备份原件。",
     progressAfter: 38,
     phaseAfter: "waxing_crescent",
     occurredAt: "2026-09-26T10:00:00.000Z",
@@ -112,7 +114,7 @@ function seedSyntheticStore(filePath) {
   store.logProgress({
     projectId: pMoon.id,
     kind: "checkpoint",
-    title: "实现跨项目推进节律热力图与进度走势图",
+    title: "增加按月查看项目进展的日历",
     progressAfter: 62,
     phaseAfter: "first_quarter",
     occurredAt: "2026-11-08T10:00:00.000Z",
@@ -120,13 +122,19 @@ function seedSyntheticStore(filePath) {
   store.logProgress({
     projectId: pMoon.id,
     kind: "checkpoint",
-    title: "补齐工作区面板、/moon 快捷记录与全量自检",
-    detail: "通过无 node_modules 编译门禁、双色主题与窄屏布局验证。",
+    title: "工作区已能查看当前项目的进度",
+    detail: "在深浅两种主题和窄屏下完成了检查。",
     progressAfter: 78,
     phaseAfter: "waxing_gibbous",
     source: "agent",
     occurredAt: "2026-12-16T15:00:00.000Z",
   });
+  for (const [title, kind, occurredAt] of [
+    ["在侧栏显示当前项目的完成比例","checkpoint","2026-12-16T09:10:00Z"],
+    ["只在有明确依据时显示百分比","decision","2026-12-09T06:20:00Z"],
+    ["加入明暗两套配色","checkpoint","2026-11-21T01:30:00Z"],
+    ["验证备份可以恢复项目记录","checkpoint","2026-10-04T08:00:00Z"],
+  ]) store.logProgress({projectId:pMoon.id, title, kind, occurredAt, source:"turn"});
   store.proposeProgress({
     projectId: pMoon.id,
     kind: "milestone",
@@ -137,13 +145,15 @@ function seedSyntheticStore(filePath) {
     evidence: "来自会话「月相仪迭代」完工摘要",
     occurredAt: "2026-12-17T09:15:00.000Z",
   });
-  store.upsertMilestone({ projectId: pMoon.id, title: "本地原子持久化与导入导出", status: "done", targetDate: "2026-10-01", logOnComplete: false });
+  store.upsertMilestone({ projectId: pMoon.id, title: "本地保存与备份", status: "done", targetDate: "2026-10-01", logOnComplete: false });
   store.upsertMilestone({ projectId: pMoon.id, title: "跨项目趋势图与月度时间线", status: "done", targetDate: "2026-11-15", logOnComplete: false });
-  store.upsertMilestone({ projectId: pMoon.id, title: "工作区侧栏面板与 /moon 命令", status: "done", targetDate: "2026-12-15", logOnComplete: false });
-  store.upsertMilestone({ projectId: pMoon.id, title: "跨主机远端汇总与年度复盘模板", status: "in_progress", targetDate: "2027-01-15", logOnComplete: false });
+  store.upsertMilestone({ projectId: pMoon.id, title: "工作区进度面板", status: "done", targetDate: "2026-12-15", logOnComplete: false });
+  store.upsertMilestone({ projectId: pMoon.id, title: "年度回顾", status: "in_progress", targetDate: "2027-01-15", logOnComplete: false });
 
+  setupTime = "2026-12-14T10:00:00Z";
   // 2. Building project with a blocker
   const { project: pStage } = store.upsertProject({
+    tracked: true,
     name: "星穹分镜工作流",
     paseoProjectId: "proj-stage",
     rootPath: "C:\\_MY_WORK\\sample-stage",
@@ -171,7 +181,7 @@ function seedSyntheticStore(filePath) {
   store.logProgress({
     projectId: pStage.id,
     kind: "decision",
-    title: "确认采用分轨时间戳索引，完成核心预览联调",
+    title: "采用分轨计时，预览已能同步播放画面和声音",
     progressAfter: 52,
     phaseAfter: "first_quarter",
     source: "starcode",
@@ -191,8 +201,10 @@ function seedSyntheticStore(filePath) {
     occurredAt: "2026-12-17T08:40:00.000Z",
   });
 
+  setupTime = "2026-11-28T10:00:00Z";
   // 3. Shipped full-moon project
   const { project: pTheme } = store.upsertProject({
+    tracked: true,
     name: "繁界主题与阅读分层",
     summary: "深浅双色直角视觉基线、正文亮度分层与侧栏状态分组",
     phase: "new_moon",
@@ -209,7 +221,7 @@ function seedSyntheticStore(filePath) {
   store.logProgress({
     projectId: pTheme.id,
     kind: "milestone",
-    title: "v0.3 正式收口交付并完成全端回归",
+    title: "发布 0.3 版，完成各平台复测",
     progressAfter: 100,
     phaseAfter: "full_moon",
     source: "git",
@@ -218,8 +230,10 @@ function seedSyntheticStore(filePath) {
   store.upsertMilestone({ projectId: pTheme.id, title: "深浅色双主题交付", status: "done", logOnComplete: false });
   store.upsertMilestone({ projectId: pTheme.id, title: "侧栏按状态分组视图", status: "done", logOnComplete: false });
 
+  setupTime = "2026-11-24T10:00:00Z";
   // 4. Stagnant active project (23 days without progress -> triggers warning)
   const { project: pAudio } = store.upsertProject({
+    tracked: true,
     name: "声纹工坊实验",
     summary: "多音色采样整理、段落响度均衡与一键导出工作台",
     phase: "new_moon",
@@ -229,7 +243,7 @@ function seedSyntheticStore(filePath) {
   store.logProgress({
     projectId: pAudio.id,
     kind: "checkpoint",
-    title: "完成频谱预览组件与基础采样导入",
+    title: "支持导入音频并预览频谱",
     progressAfter: 28,
     phaseAfter: "waxing_crescent",
     occurredAt: "2026-11-24T10:00:00.000Z",
@@ -237,8 +251,10 @@ function seedSyntheticStore(filePath) {
   store.upsertMilestone({ projectId: pAudio.id, title: "音频导入与波形解码", status: "done", logOnComplete: false });
   store.upsertMilestone({ projectId: pAudio.id, title: "分段响度校准管线", status: "planned", logOnComplete: false });
 
-  // 5. Intentionally paused project (waning -> no false stagnant alarm)
+  setupTime = "2026-10-12T10:00:00Z";
+  // 5. Intentionally paused project (waning -> stays in active tab, not completed)
   const { project: pArchive } = store.upsertProject({
+    tracked: true,
     name: "离线文献索引器",
     summary: "本地 Markdown / PDF 长期知识检索工具（暂缓）",
     phase: "new_moon",
@@ -247,12 +263,34 @@ function seedSyntheticStore(filePath) {
   store.logProgress({
     projectId: pArchive.id,
     kind: "phase_change",
-    title: "主链路完成后暂缓迭代，待下季度恢复",
+    title: "已支持离线检索，下季度继续更新",
     progressAfter: 35,
     phaseAfter: "waning",
     occurredAt: "2026-10-12T10:00:00.000Z",
   });
 
+  setupTime = "2026-11-10T10:00:00Z";
+  // 6. Second shipped full-moon project (for verifying Completed tab listing and sorting)
+  const { project: pArchiveLog } = store.upsertProject({
+    tracked: true,
+    name: "夜航日志归档器",
+    summary: "跨项目日志打包与按月校验工具，已完成首版交付",
+    phase: "new_moon",
+    progress: 0,
+  });
+  store.logProgress({
+    projectId: pArchiveLog.id,
+    kind: "milestone",
+    title: "完成首版打包验收并投入日常使用",
+    progressAfter: 100,
+    phaseAfter: "full_moon",
+    source: "agent",
+    occurredAt: "2026-11-10T10:00:00.000Z",
+  });
+  store.upsertMilestone({ projectId: pArchiveLog.id, title: "增量归档格式定稿", status: "done", logOnComplete: false });
+  store.upsertMilestone({ projectId: pArchiveLog.id, title: "首版打包验收", status: "done", logOnComplete: false });
+
+  setupTime = "";
   // Seed realistic daily activity pulses across weeks
   const pulseDates = [
     "2026-09-24", "2026-09-28", "2026-10-03", "2026-10-08", "2026-10-15",
@@ -267,7 +305,7 @@ function seedSyntheticStore(filePath) {
     }
   }
 
-  return { store, pMoon, pStage, pAudio };
+  return { store, pMoon, pStage, pAudio, pTheme, pArchive, pArchiveLog };
 }
 
 async function bundleHarness() {
@@ -280,7 +318,8 @@ async function bundleHarness() {
         import { QueryClient, QueryClientProvider } from "@tanstack/react-query";
         import { MoonphaseScreen } from "./client/MoonphaseScreen";
         import { MoonphaseWorkspacePanel } from "./client/MoonphaseWorkspacePanel";
-        import { MoonphaseSettingsScreen } from "./client/MoonphaseSettingsScreen";
+        import { publishMoonphaseEvent } from "./client/store";
+        window.notifyUpdate = (ev) => publishMoonphaseEvent("srv_local", ev);
 
         window.__mountMoonphase = function mountMoonphase({ mode, theme, compact, params = {}, nowMs }) {
           window.__moonphaseTheme = theme;
@@ -313,12 +352,6 @@ async function bundleHarness() {
               },
               openScreen(input) { window.__lastOpenedScreen = input; },
             });
-          } else if (mode === "settings") {
-            element = React.createElement(MoonphaseSettingsScreen, {
-              theme,
-              host,
-              layout,
-            });
           } else {
             element = React.createElement(MoonphaseScreen, {
               theme,
@@ -330,7 +363,6 @@ async function bundleHarness() {
                 openAgent() {},
                 openWorkspace(input) { window.__lastOpenedWorkspace = input; },
               },
-              onOpenSettings() { window.__openedSettings = true; },
               nowMs,
             });
           }
@@ -401,10 +433,13 @@ before(async () => {
     (!existsSync(chromium.executablePath()) && existsSync(chrome) ? chrome : undefined);
   server = await chromium.launchServer({
     headless: true,
+    args: ["--renderer-process-limit=1", "--num-raster-threads=1", "--disable-gpu", "--disable-background-networking"],
     host: "127.0.0.1",
     port: 0,
     executablePath,
   });
+  const child = server.process();
+  console.log("UI test", child.pid, child.spawnfile, new Date().toISOString(), new URL(server.wsEndpoint()).port, "headless Chromium");
   browser = await chromium.connect(server.wsEndpoint());
   if (shotsDir) mkdirSync(shotsDir, { recursive: true });
 });
@@ -420,6 +455,7 @@ after(async () => {
   } finally {
     await server.close();
   }
+  console.log("Browser closed", child.pid, "checking port", port);
   assert.ok(child.exitCode !== null || child.signalCode !== null);
   await new Promise((resolve, reject) => {
     const probe = createServer();
@@ -428,15 +464,16 @@ after(async () => {
   });
 });
 
-async function openMountedPage(t, { store, mode = "screen", themeName = "dark", viewport = { width: 1440, height: 900 }, compact = false, params = {} }) {
+async function openMountedPage(t, { store, mode = "screen", themeName = "dark", viewport = { width: 1440, height: 900 }, compact = false, workspace, params = {}, square = false, reducedMotion = "reduce" }) {
   const page = await browser.newPage({
     viewport,
     deviceScaleFactor: 2,
     offline: true,
     serviceWorkers: "block",
     colorScheme: themeName,
-    reducedMotion: "reduce",
+    reducedMotion,
   });
+  page.setDefaultTimeout(6000);
   const errors = [];
   page.on("pageerror", (e) => errors.push(String(e)));
   page.on("console", (m) => {
@@ -448,54 +485,13 @@ async function openMountedPage(t, { store, mode = "screen", themeName = "dark", 
   });
 
   await page.exposeFunction("__moonphaseRpc", (method, input) => {
-    switch (method) {
-      case "moonphase.state.get":
-        return store.snapshot();
-      case "moonphase.projects.sync":
-        return {
-          ...store.syncProjects([
-            {
-              paseoProjectId: "proj-new-synced",
-              name: "已同步示例项目",
-              rootPath: "C:\\_MY_WORK\\synced-demo",
-            },
-          ]),
-          gitEntriesAdded: 0,
-          gitCommitsIndexed: 0,
-          starcodeMilestonesSynced: 0,
-        };
-      case "moonphase.signals.sync":
-        return {
-          projectsScanned: 0,
-          gitCommitsIndexed: 0,
-          gitEntriesAdded: 0,
-          starcodeMilestonesSynced: 0,
-          starcodeEntriesAdded: 0,
-          state: store.snapshot(),
-        };
-      case "moonphase.project.upsert":
-        return store.upsertProject(input);
-      case "moonphase.project.delete":
-        return store.deleteProject(input.projectId);
-      case "moonphase.progress.log":
-        return store.logProgress(input);
-      case "moonphase.progress.update":
-        return store.updateProgressEntry(input);
-      case "moonphase.progress.delete":
-        return store.deleteProgressEntry(input.entryId);
-      case "moonphase.proposal.review":
-        return store.reviewProposal(input);
-      case "moonphase.milestone.upsert":
-        return store.upsertMilestone(input);
-      case "moonphase.milestone.delete":
-        return store.deleteMilestone(input.milestoneId);
-      case "moonphase.backup.export":
-        return store.exportBackup(input.horizon ?? "90d");
-      case "moonphase.backup.import":
-        return store.importBackup(input.json, input.mode ?? "merge");
-      default:
-        throw new Error(`Unknown RPC: ${method}`);
+    if (method === "moonphase.projects.track") return store.setTracking(input.changes);
+    if (method === "moonphase.projects.sync") {
+      assert.equal(input.includeSignals, false);
+      return {state:store.snapshot()};
     }
+    assert.equal(method, "moonphase.state.get");
+    return store.snapshot();
   });
 
   await page.route("**/*", (route) =>
@@ -507,6 +503,11 @@ async function openMountedPage(t, { store, mode = "screen", themeName = "dark", 
             html, body, #root { margin: 0; padding: 0; width: 100%; height: 100%; overflow: hidden; }
             body { font-family: "Segoe UI", "Microsoft YaHei", -apple-system, sans-serif; -webkit-font-smoothing: antialiased; }
             #root { display: flex; flex-direction: column; }
+            ${square ? `
+              * { border-radius: 0 !important; }
+              h1, [role="heading"][aria-level="1"] { border-bottom: 1px solid rgba(66, 101, 142, 0.22) !important; padding-bottom: 0.28em !important; }
+              h2, [role="heading"][aria-level="2"] { border-bottom: 1px solid rgba(58, 105, 105, 0.2) !important; padding-bottom: 0.22em !important; }
+            ` : ""}
           </style></head><body><div id="root"></div></body></html>`,
         })
       : route.abort(),
@@ -541,6 +542,7 @@ async function openMountedPage(t, { store, mode = "screen", themeName = "dark", 
       ],
     };
   });
+  if (workspace) await page.evaluate(ws => { window.__moonphaseHost.workspaces[0] = ws; }, workspace);
   await page.addScriptTag({ content: harnessCode });
   await page.evaluate(
     ({ mode, theme, compact, params, nowMs }) => {
@@ -548,6 +550,9 @@ async function openMountedPage(t, { store, mode = "screen", themeName = "dark", 
     },
     { mode, theme: THEMES[themeName], compact, params, nowMs: FIXED_NOW.getTime() },
   );
+  const controller = new AbortController();
+  t.after(() => controller.abort());
+  store.subscribe(ev => ev.type === "updated" ? page.evaluate(e => window.notifyUpdate(e), ev) : undefined, controller.signal);
   await page.waitForTimeout(120);
   return page;
 }
@@ -557,6 +562,23 @@ async function assertZeroOverflowAndNoOutline(page) {
     const docOverflow = document.documentElement.scrollWidth > document.documentElement.clientWidth + 1;
     const controls = Array.from(document.querySelectorAll('[role="button"], [role="tab"], input, textarea'));
     const badFocus = [];
+    const badLeftStripes = [];
+    for (const el of Array.from(document.querySelectorAll("div"))) {
+      const cs = getComputedStyle(el);
+      const bl = parseFloat(cs.borderLeftWidth) || 0;
+      const bt = parseFloat(cs.borderTopWidth) || 0;
+      const br = parseFloat(cs.borderRightWidth) || 0;
+      const bb = parseFloat(cs.borderBottomWidth) || 0;
+      if (bl > 1.5 && (bl > bt + 0.5 || bl > br + 0.5 || bl > bb + 0.5)) {
+        badLeftStripes.push({ kind: "borderLeft", testid: el.getAttribute("data-testid"), bl, bt, br, bb });
+      }
+      if (cs.position === "absolute" && (parseFloat(cs.left) || 0) <= 2) {
+        const rect = el.getBoundingClientRect();
+        if (rect.width >= 2 && rect.width <= 6 && rect.height >= 16 && cs.backgroundColor !== "rgba(0, 0, 0, 0)") {
+          badLeftStripes.push({ kind: "leftBar", testid: el.parentElement?.getAttribute("data-testid"), width: rect.width, height: rect.height });
+        }
+      }
+    }
     for (const el of controls.slice(0, 12)) {
       el.focus();
       const cs = getComputedStyle(el);
@@ -570,218 +592,690 @@ async function assertZeroOverflowAndNoOutline(page) {
     if (document.activeElement && typeof document.activeElement.blur === "function") {
       document.activeElement.blur();
     }
-    return { docOverflow, badFocus };
+    return { docOverflow, badFocus, badLeftStripes };
   });
   assert.equal(check.docOverflow, false, "Horizontal overflow detected");
   assert.deepEqual(check.badFocus, [], `Focus outline/ring violation: ${JSON.stringify(check.badFocus)}`);
+  assert.deepEqual(check.badLeftStripes, [], `Left accent stripe violation: ${JSON.stringify(check.badLeftStripes)}`);
 }
 
-test("Overview, Timeline, Project Detail, Modals, Workspace Panel, Settings & Empty State render and operate end-to-end", async (t) => {
-  const { store, pMoon, pStage } = seedSyntheticStore(join(tmpDir, "seeded.json"));
+async function assertStaticAlignment(page) {
+  await page.mouse.move(0, 0);
+  await page.waitForTimeout(30);
+  const report = await page.evaluate(() => {
+    const issues = [];
+    const rectOf = (sel) => document.querySelector(sel)?.getBoundingClientRect() ?? null;
+    const close = (a, b, tol, label) => {
+      if (Math.abs(a - b) > tol) issues.push(`${label}: ${a.toFixed(1)} vs ${b.toFixed(1)} (diff ${(a - b).toFixed(1)}px)`);
+    };
 
-  // 1. Wide Desktop Dark Overview + full interactive assertions
+    const tabBar = rectOf('[data-testid="moonphase-tab-bar"]');
+    const tabs = rectOf('[data-testid="moonphase-status-tabs"]');
+    const manageBtn = rectOf('[data-testid="manage-projects-button"]');
+    const sortBar = rectOf('[data-testid="moonphase-sort-bar"]');
+    if (document.querySelector('[data-testid="moonphase-topbar"]')) {
+      issues.push("deprecated moonphase-topbar should not render");
+    }
+    if (tabBar && tabs && manageBtn) {
+      close(tabs.top, manageBtn.top, 0.5, "tabs.top vs manageBtn.top");
+      close(tabs.height, manageBtn.height, 0.5, "tabs.height vs manageBtn.height");
+      close(manageBtn.right, tabBar.right, 0.5, "manageBtn.right vs tabBar.right");
+      if (manageBtn.left < tabs.right) {
+        issues.push(`manageBtn overlaps tabs (${manageBtn.left.toFixed(1)} < ${tabs.right.toFixed(1)})`);
+      }
+    }
+    if (tabBar && sortBar) {
+      close(tabBar.left, sortBar.left, 1.5, "tabBar.left vs sortBar.left");
+      close(tabBar.right, sortBar.right, 1.5, "tabBar.right vs sortBar.right");
+      const tabActive = rectOf('[data-testid="tab-active"]');
+      const tabCompleted = rectOf('[data-testid="tab-completed"]');
+      if (tabActive && tabCompleted) {
+        close(tabActive.width, tabCompleted.width, 1.5, "tab widths equal");
+      }
+      const sortOpts = ["sort-recent", "sort-progress", "sort-name"].map((id) => rectOf(`[data-testid="${id}"]`)).filter(Boolean);
+      if (sortOpts.length === 3) {
+        close(sortOpts[0].width, sortOpts[1].width, 1.5, "sort option widths 0 vs 1");
+        close(sortOpts[1].width, sortOpts[2].width, 1.5, "sort option widths 1 vs 2");
+      }
+      const sortDir = rectOf('[data-testid="sort-direction"]');
+      const radioGroup = document.querySelector('[role="radiogroup"]')?.getBoundingClientRect();
+      if (sortDir && radioGroup) {
+        close(sortDir.height, radioGroup.height, 1.5, "sortDir height vs radioGroup height");
+        if (manageBtn && tabs) {
+          close(manageBtn.width, sortDir.width, 0.5, "manageBtn width vs sortDir width");
+          close(manageBtn.height, sortDir.height, 0.5, "manageBtn height vs sortDir height");
+          close(manageBtn.left, sortDir.left, 0.5, "manageBtn.left vs sortDir.left");
+          close(manageBtn.right, sortDir.right, 0.5, "manageBtn.right vs sortDir.right");
+          close(tabs.left, radioGroup.left, 0.5, "tabs.left vs radioGroup.left");
+          close(tabs.right, radioGroup.right, 0.5, "tabs.right vs radioGroup.right");
+          const manageEl = document.querySelector('[data-testid="manage-projects-button"]');
+          if ((manageEl?.innerText?.trim() ?? "") !== "") {
+            issues.push(`manage-projects-button should be icon-only, found text: ${manageEl?.innerText?.trim()}`);
+          }
+        }
+      }
+      const rowHeads = Array.from(document.querySelectorAll('[data-testid^="row-head-"]'));
+      const rowMetas = Array.from(document.querySelectorAll('[data-testid^="row-meta-"]'));
+      for (const el of rowHeads.slice(0, 6)) {
+        const r = el.getBoundingClientRect();
+        close(r.left, tabBar.left, 1.5, `${el.getAttribute("data-testid")}.left vs tabBar.left`);
+        close(r.right, tabBar.right, 1.5, `${el.getAttribute("data-testid")}.right vs tabBar.right`);
+      }
+      for (const el of rowMetas.slice(0, 6)) {
+        const r = el.getBoundingClientRect();
+        close(r.left, tabBar.left, 1.5, `${el.getAttribute("data-testid")}.left vs tabBar.left`);
+        close(r.right, tabBar.right, 1.5, `${el.getAttribute("data-testid")}.right vs tabBar.right`);
+      }
+    }
+
+    const tlHeader = rectOf('[data-testid="timeline-header"]');
+    const stepsHeader = rectOf('[data-testid="steps-header"]');
+    if (tlHeader && stepsHeader) {
+      close(tlHeader.top, stepsHeader.top, 0.5, "timelineHeader.top vs stepsHeader.top");
+      close(tlHeader.bottom, stepsHeader.bottom, 0.5, "timelineHeader.bottom vs stepsHeader.bottom");
+      close(tlHeader.height, stepsHeader.height, 0.5, "timelineHeader.height vs stepsHeader.height");
+    }
+
+    const tlHeading = rectOf('[data-testid="timeline-heading"]');
+    const stepsHeading = rectOf('[data-testid="steps-heading"]');
+    if (tlHeading && stepsHeading && stepsHeader) {
+      const tlCenter = tlHeading.top + tlHeading.height / 2;
+      const stCenter = stepsHeading.top + stepsHeading.height / 2;
+      close(tlCenter, stCenter, 1.0, "timelineHeading.centerY vs stepsHeading.centerY");
+    }
+
+    const tlFirstDate = rectOf('[data-testid="timeline-first-date"]');
+    if (tlHeading && tlFirstDate) {
+      close(tlHeading.left, tlFirstDate.left, 1.5, "timelineHeading.left vs firstDate.left");
+    }
+
+    const tlSearch = rectOf('[data-testid="timeline-search-wrap"]');
+    const tlSearchBox = rectOf('[data-testid="timeline-search-box"]');
+    if (tlHeader && tlSearchBox) {
+      const headerInnerCenter = tlHeader.top + (tlHeader.height - 1) / 2;
+      const searchCenter = tlSearchBox.top + tlSearchBox.height / 2;
+      close(searchCenter, headerInnerCenter, 1.0, "searchBox.centerY vs timelineHeaderInner.centerY");
+      // Symmetric top / bottom / right margins around search box inside timeline-header
+      const topGap = tlSearchBox.top - tlHeader.top;
+      const bottomGap = (tlHeader.bottom - 1) - tlSearchBox.bottom;
+      const rightGap = tlHeader.right - tlSearchBox.right;
+      close(rightGap, topGap, 1.0, "searchBox rightGap vs topGap");
+      close(rightGap, bottomGap, 1.0, "searchBox rightGap vs bottomGap");
+      if (stepsHeader) {
+        const stepsInnerCenter = stepsHeader.top + (stepsHeader.height - 1) / 2;
+        close(searchCenter, stepsInnerCenter, 1.0, "searchBox.centerY vs stepsHeaderInner.centerY");
+      }
+    }
+    const eventRights = Array.from(document.querySelectorAll('[data-testid^="tl-right-"]'));
+    const hasChevrons = document.querySelectorAll('[data-testid^="tl-chevron-"]').length > 0;
+    if (tlSearch && hasChevrons && eventRights.length) {
+      for (const el of eventRights.slice(0, 8)) {
+        const r = el.getBoundingClientRect();
+        close(r.right, tlSearch.right, 1.5, `${el.getAttribute("data-testid")}.right vs search.right`);
+      }
+    }
+
+    // Verify timeline row chevrons are vertically centered on their summary block (and whole row when collapsed)
+    const chevrons = Array.from(document.querySelectorAll('[data-testid^="tl-chevron-"]'));
+    for (const ch of chevrons.slice(0, 8)) {
+      const id = ch.getAttribute("data-testid").replace(/^tl-chevron-/, "");
+      const summary = document.querySelector(`[data-testid="tl-summary-${id}"]`);
+      const row = document.querySelector(`[data-testid="event-${id}"]`);
+      const chRect = ch.getBoundingClientRect();
+      const chCenter = chRect.top + chRect.height / 2;
+      if (summary) {
+        const sRect = summary.getBoundingClientRect();
+        const sCenter = sRect.top + sRect.height / 2;
+        close(chCenter, sCenter, 1.0, `tl-chevron-${id}.centerY vs tl-summary.centerY`);
+      }
+      if (row && row.getAttribute("aria-expanded") === "false") {
+        const rRect = row.getBoundingClientRect();
+        const rCenter = rRect.top + rRect.height / 2;
+        close(chCenter, rCenter, 1.0, `tl-chevron-${id}.centerY vs collapsed event row.centerY`);
+      }
+    }
+    return issues;
+  });
+  assert.deepEqual(report, [], `Static non-hover alignment violation: ${report.join("; ")}`);
+}
+
+async function verifyReader(page, name) {
+  assert.equal(await page.locator('input:not([placeholder="查找记录"]),textarea,select,[role="checkbox"],[role="switch"],[role="dialog"]').count(), 0);
+  assert.equal(await page.getByRole("button", {name: /^(采纳|忽略|同步信号|记录进展|导入备份|编辑|删除)$/}).count(), 0);
+  assert.equal(await page.getByText("待确认进展", {exact: true}).count(), 0);
+  await page.mouse.move(0, 0);
+  // Ensure no visible moon-phase names in sidebar rows or hero header, and no redundant "进行中" under active tab/hero
+  const copyViolations = await page.evaluate(() => {
+    const issues = [];
+    const phaseRe = /(?:新月|娥眉|上弦|盈凸|满月|休眠)/;
+    const hero = document.querySelector('[data-testid="hero-header"]');
+    if (hero) {
+      const heroMeta = hero.querySelector('[data-testid="hero-meta"]');
+      const heroMetaText = heroMeta?.innerText?.trim() ?? "";
+      if (phaseRe.test(heroMetaText)) issues.push(`hero-meta contains phase name: ${heroMetaText}`);
+      if (/进行中/.test(heroMetaText)) issues.push(`hero-meta contains redundant 进行中: ${heroMetaText}`);
+    }
+    const activeTabSelected = document.querySelector('[data-testid="tab-active"]')?.getAttribute("aria-selected") === "true";
+    for (const meta of Array.from(document.querySelectorAll('[data-testid^="row-meta-"]'))) {
+      const text = meta.innerText?.trim() ?? "";
+      if (phaseRe.test(text)) issues.push(`${meta.getAttribute("data-testid")} contains phase name: ${text}`);
+      if (activeTabSelected && /(?:^|\s)进行中(?:\s|$)/.test(text)) {
+        issues.push(`${meta.getAttribute("data-testid")} contains redundant 进行中 in active tab: ${text}`);
+      }
+    }
+    return issues;
+  });
+  assert.deepEqual(copyViolations, [], `Redundant phase/status text violation: ${copyViolations.join("; ")}`);
+  // Ensure UI titles never emit h1 / [role="heading"][aria-level="1"] or acquire FanFrame heading underlines
+  const titleUnderlineIssues = await page.evaluate(() => {
+    const issues = [];
+    for (const id of ["hero-title", "timeline-title", "topbar-title", "manage-title"]) {
+      const el = document.querySelector(`[data-testid="${id}"]`);
+      if (!el) continue;
+      const cs = getComputedStyle(el);
+      if (el.getAttribute("role") === "heading" || /^H[1-6]$/.test(el.tagName)) {
+        issues.push(`${id} uses heading role/tag (${el.tagName} role=${el.getAttribute("role")})`);
+      }
+      if ((parseFloat(cs.borderBottomWidth) || 0) > 0) {
+        issues.push(`${id} has unexpected borderBottomWidth: ${cs.borderBottomWidth}`);
+      }
+      if ((parseFloat(cs.paddingBottom) || 0) > 0) {
+        issues.push(`${id} has unexpected paddingBottom: ${cs.paddingBottom}`);
+      }
+    }
+    return issues;
+  });
+  assert.deepEqual(titleUnderlineIssues, [], `Unexpected title underline/hairline: ${titleUnderlineIssues.join("; ")}`);
+  if (shotsDir && name) await page.screenshot({ path: join(shotsDir, name + ".png"), animations: "disabled" });
+  await assertStaticAlignment(page);
+  await assertZeroOverflowAndNoOutline(page);
+}
+
+test("Read-only overview and workspace follow store events without user input", async t => {
+  const { store, pMoon, pTheme } = seedSyntheticStore(join(tmpDir, "seeded.json"));
+  const initial = store.snapshot();
+  const page = await openMountedPage(t, { store });
+  const row = page.getByTestId("project-row-" + pMoon.id);
+  await row.waitFor();
+  assert.match(await row.innerText(), /78%/);
+  // Default tab shows only in-progress projects (4); completed projects (2) are in the Completed tab.
+  assert.equal(await page.getByTestId("tab-active").getAttribute("aria-selected"), "true");
+  assert.equal(await page.getByTestId("tab-completed").getAttribute("aria-selected"), "false");
+  assert.equal(await page.locator('[data-testid^="project-row-"]').count(), 4);
+  assert.equal(await page.getByTestId("project-row-" + pTheme.id).count(), 0);
+  await page.getByTestId("tab-completed").click();
+  assert.equal(await page.getByTestId("tab-completed").getAttribute("aria-selected"), "true");
+  assert.equal(await page.locator('[data-testid^="project-row-"]').count(), 2);
+  await page.getByTestId("project-row-" + pTheme.id).waitFor();
+  await page.getByTestId("tab-active").click();
+  await row.waitFor();
+
+  const panel = await openMountedPage(t, { store, mode: "workspace-panel", viewport: { width: 380, height: 820 } });
+  await panel.getByText("78%").first().waitFor();
+  await verifyReader(panel);
+  assert.deepEqual(store.snapshot(), initial);
+
+  store.logProgress({ projectId: pMoon.id, title: "项目进度现在会自动更新", progressAfter: 85, source: "agent" });
+  for (const surface of [page, panel]) {
+    await surface.getByText("85%").first().waitFor({timeout: 4000});
+    assert.match(await surface.locator("body").innerText(), /项目进度现在会自动更新/);
+  }
+  const updated = store.snapshot();
+  await row.press("Enter");
+  await page.getByTestId("history-" + pMoon.id).waitFor();
+  await page.getByRole("button",{name:/声纹工坊实验/}).press("Space");
+  await page.getByTestId("history-" + pMoon.id).waitFor({state:"detached"});
+  assert.equal(await page.getByTestId("history-" + pMoon.id).count(), 0);
+  assert.deepEqual(store.snapshot(), updated);
+  await page.evaluate(() => {
+    const rpc = window.__moonphaseRpc;
+    window.__moonphaseRpc = async () => { throw new Error("test interruption"); };
+    window.reconnect = () => { window.__moonphaseRpc = rpc; };
+    window.notifyUpdate({type:"updated", seq:900});
+  });
+  await page.getByText(/暂时无法更新/).waitFor({timeout: 4000});
+  assert.match(await row.innerText(), /85%/);
+  await page.evaluate(() => {
+    window.reconnect();
+    window.notifyUpdate({type:"connected", seq:901});
+  });
+  await page.getByText(/暂时无法更新/).waitFor({state:"hidden", timeout: 4000});
+  assert.match(await row.innerText(), /85%/);
+  const empty = new MoonphaseStore(join(tmpDir, "empty.json"));
+  const blank = await openMountedPage(t, { store: empty, viewport: {width: 900, height: 540} });
+  await blank.getByTestId("moonphase-empty-state").waitFor();
+  await verifyReader(blank, "06-empty");
+  const [candidate] = empty.syncProjects([{paseoProjectId: "auto", name: "新项目"}]).state.projects;
+  await blank.waitForTimeout(300);
+  assert.equal(await blank.getByText("新项目").count(), 0);
+  await blank.getByText("管理项目").click();
+  await blank.getByRole("checkbox").click();
+  await blank.getByText("保存选择").click();
+  await blank.getByTestId("project-row-" + candidate.id).waitFor();
+  assert.doesNotMatch(await blank.locator("body").innerText(), /0%/);
+});
+
+test("Desktop, compact, tabs, sorting and history support a copied local store", async t => {
+  const path = join(tmpDir, "overview.json");
+  const source = process.env.MOONPHASE_SNAPSHOT;
+  if (source) copyFileSync(source, path);
+  const store = source ? new MoonphaseStore(path) : seedSyntheticStore(path).store;
+  if (source) {
+    const ids = store.snapshot().projects.filter(p => !p.archived).slice(0, 8);
+    store.setTracking(ids.map(p => ({ projectId:p.id, tracked:true })));
+  }
+  const before = store.snapshot();
+  const { projectProgress, isProjectCompleted } = await import(repoUrl("client/progress.ts"));
+  const trackedProgress = before.projects.filter(p => p.tracked && !p.archived).map(p => projectProgress(before, p));
+  const activeCount = trackedProgress.filter(p => !isProjectCompleted(p)).length;
+  const completedCount = trackedProgress.filter(p => isProjectCompleted(p)).length;
+  assert.ok(activeCount > 0);
+  const match = trackedProgress.find(p => !isProjectCompleted(p) && p.percent !== null)?.project ?? trackedProgress[0].project;
+  const panel = await openMountedPage(t, { store, mode: "workspace-panel", viewport: {width: 400, height: 860},
+    workspace: { id: "ws-moonphase", projectId: match.paseoProjectId, projectRootPath: match.rootPath, directory: match.rootPath } });
+  await panel.getByText(match.name, {exact: true}).first().waitFor({timeout: 3000});
+  await verifyReader(panel, "05-workspace");
+  const panelLight = await openMountedPage(t, { store, mode: "workspace-panel", themeName: "light", viewport: {width: 400, height: 860},
+    workspace: { id: "ws-moonphase", projectId: match.paseoProjectId, projectRootPath: match.rootPath, directory: match.rootPath } });
+  await panelLight.getByText(match.name, {exact: true}).first().waitFor({timeout: 3000});
+  await verifyReader(panelLight, "20-workspace-light");
+  for (const [width, height, themeName, name, square] of [
+    [1440, 900, "dark", "01-overview-dark", false],
+    [1200, 850, "light", "02-overview-light", false],
+    [1440, 900, "dark", "21-fanframe-square-dark", true],
+    [1200, 850, "light", "22-fanframe-square-light", true],
+    [390, 844, "dark", "03-mobile", false],
+  ]) {
+    const page = await openMountedPage(t, { store, themeName, viewport: {width, height}, compact: width < 830, square, params:width >= 800 ? {projectId:match.id} : {} });
+    const rows = page.locator('[data-testid^="project-row-"]');
+    await rows.first().waitFor();
+    assert.equal(await rows.count(), activeCount);
+    if (width >= 800) await page.getByTestId("history-" + match.id).waitFor();
+    await verifyReader(page, name);
+    await rows.last().scrollIntoViewIfNeeded();
+    assert.ok((await rows.last().boundingBox()).y < height);
+    if (width === 1200 && !square && !source && completedCount > 0) {
+      await page.getByTestId("tab-completed").click();
+      assert.equal(await rows.count(), completedCount);
+      await verifyReader(page, "26-completed-tab-light");
+      await page.getByTestId("tab-active").click();
+      assert.equal(await rows.count(), activeCount);
+    }
+    await page.getByTestId("project-row-" + match.id).click();
+    await page.mouse.move(1, 1);
+    await page.getByTestId("history-" + match.id).waitFor();
+    if (width === 390) {
+      await verifyReader(page, "04-mobile-timeline");
+      if (!source) {
+        await page.getByText("项目计划", {exact:true}).click();
+        await page.getByText("跨项目趋势图与月度时间线", {exact:true}).waitFor();
+        await page.getByText("项目计划", {exact:true}).click();
+      }
+      await page.getByRole("button", {name:"返回项目列表"}).click();
+      await rows.first().waitFor();
+    }
+    if (width === 1440 && !square && !source) {
+      // Verify static vs hover vs expanded 0px drift on timeline event row
+      const event = page.locator('[data-testid^="event-"]').first();
+      const eventId = (await event.getAttribute("data-testid")).replace(/^event-/, "");
+      const titleEl = page.getByTestId("tl-title-" + eventId);
+      const rightEl = page.getByTestId("tl-right-" + eventId);
+      await page.mouse.move(0, 0);
+      const staticBox = await event.boundingBox();
+      const staticTitle = await titleEl.boundingBox();
+      const staticRight = await rightEl.boundingBox();
+      await event.hover();
+      const hoverBox = await event.boundingBox();
+      const hoverTitle = await titleEl.boundingBox();
+      const hoverRight = await rightEl.boundingBox();
+      assert.ok(Math.abs(staticBox.x - hoverBox.x) < 0.5 && Math.abs(staticBox.width - hoverBox.width) < 0.5);
+      assert.ok(Math.abs(staticTitle.x - hoverTitle.x) < 0.5);
+      assert.ok(Math.abs((staticRight.x + staticRight.width) - (hoverRight.x + hoverRight.width)) < 0.5);
+
+      await event.click();
+      await page.getByText(/在深浅两种主题/).waitFor();
+      const expandedBox = await event.boundingBox();
+      const expandedTitle = await titleEl.boundingBox();
+      const expandedRight = await rightEl.boundingBox();
+      assert.ok(Math.abs(staticBox.x - expandedBox.x) < 0.5 && Math.abs(staticBox.width - expandedBox.width) < 0.5);
+      assert.ok(Math.abs(staticTitle.x - expandedTitle.x) < 0.5);
+      assert.ok(Math.abs((staticRight.x + staticRight.width) - (expandedRight.x + expandedRight.width)) < 0.5);
+      await page.mouse.move(0, 0);
+      await verifyReader(page, "07-expanded");
+      await event.press("Enter");
+      await page.getByPlaceholder("查找记录").fill("本地保存");
+      assert.equal(await page.locator('[data-testid^="event-"]').count(), 1);
+      await page.getByPlaceholder("查找记录").fill("查无此项");
+      await page.getByText("没有匹配的记录").waitFor();
+      await page.getByPlaceholder("查找记录").fill("");
+      await page.getByRole("button",{name:/星穹分镜工作流/}).click();
+      await page.getByText("遇到困难", {exact:true}).first().waitFor();
+      await page.mouse.move(0,0);
+      await verifyReader(page, "08-switch");
+
+      // Test sorting modes and direction toggling in Active tab
+      const rowNames = async () =>
+        page.locator('[data-testid^="row-head-"]').evaluateAll((els) =>
+          els.map((el) => el.querySelector(":scope > span")?.textContent?.trim() ?? el.textContent?.trim()),
+        );
+      await page.getByTestId("sort-progress").click();
+      assert.deepEqual(await rowNames(), ["月相仪 · Moonphase", "星穹分镜工作流", "离线文献索引器", "声纹工坊实验"]);
+      await page.getByTestId("sort-direction").click();
+      assert.deepEqual(await rowNames(), ["声纹工坊实验", "离线文献索引器", "星穹分镜工作流", "月相仪 · Moonphase"]);
+      await verifyReader(page, "27-sort-progress-asc");
+
+      await page.getByTestId("sort-name").click();
+      const ascNames = await rowNames();
+      await verifyReader(page, "28-sort-name-asc");
+      await page.getByTestId("sort-direction").click();
+      const descNames = await rowNames();
+      assert.deepEqual(descNames, ascNames.slice().reverse());
+
+      // Reset to recent desc and verify Completed tab
+      await page.getByTestId("sort-recent").click();
+      await page.getByTestId("tab-completed").click();
+      assert.equal(await rows.count(), completedCount);
+      assert.deepEqual(await rowNames(), ["繁界主题与阅读分层", "夜航日志归档器"]);
+      await verifyReader(page, "25-completed-tab-dark");
+    }
+  }
+  assert.deepEqual(store.snapshot(), before);
+  console.log("Read-only snapshot verified", activeCount, completedCount, before.entries.length, before.milestones.length);
+});
+
+test("Empty active tab offers switching directly to completed tab", async t => {
+  const store = new MoonphaseStore(join(tmpDir, "all-done.json"));
+  const { project } = store.upsertProject({ name: "已收官项目", tracked: true, progress: 100, phase: "full_moon" });
+  store.logProgress({ projectId: project.id, title: "完成全部交付", progressAfter: 100, phaseAfter: "full_moon", occurredAt: "2026-12-15T10:00:00Z" });
+  const page = await openMountedPage(t, { store, viewport: { width: 1200, height: 800 } });
+  await page.getByTestId("moonphase-tab-empty").waitFor();
+  assert.equal(await page.locator('[data-testid^="project-row-"]').count(), 0);
+  await page.getByTestId("switch-other-tab").click();
+  await page.getByTestId("project-row-" + project.id).waitFor();
+  assert.equal(await page.getByTestId("tab-completed").getAttribute("aria-selected"), "true");
+  await assertStaticAlignment(page);
+  await assertZeroOverflowAndNoOutline(page);
+  store.dispose();
+});
+
+test("Tracking choices persist across screens, keyboard, cancellation and Agent writes", async t => {
+  const {store,pMoon,pStage} = seedSyntheticStore(join(tmpDir,"choices.json"));
+  const initial = store.syncProjects([{name:"星图手册", paseoProjectId:"atlas", rootPath:"D:/Atlas"}]).state;
+  const page = await openMountedPage(t, {store});
+  const pick = page.getByTestId("manage-projects-button");
+  const moon = page.getByTestId("choice-" + pMoon.id);
+  const submit = page.getByText("保存选择");
+  const rows = page.locator('[data-testid^="project-row-"]');
+  const shot = async name => {
+    await page.mouse.move(1,1);
+    if (shotsDir) await page.screenshot({path:join(shotsDir, name + ".png")});
+  };
+  await pick.click();
+  await moon.click();
+  await page.getByText("取消",{exact:true}).click();
+  assert.deepEqual(store.snapshot(), initial);
+  await pick.click();
+  await moon.press("Space");
+  const search = page.getByPlaceholder("按名称或路径查找");
+  await search.fill("Atlas");
+  await page.getByRole("checkbox").click();
+  await search.fill("");
+  await shot("09-manage");
+  const lightManage = await openMountedPage(t, { store, themeName: "light", viewport: { width: 1200, height: 850 } });
+  await lightManage.getByTestId("manage-projects-button").click();
+  await lightManage.getByTestId("choice-" + pMoon.id).waitFor();
+  await lightManage.mouse.move(1, 1);
+  if (shotsDir) await lightManage.screenshot({ path: join(shotsDir, "19-manage-light.png"), animations: "disabled" });
+  await assertZeroOverflowAndNoOutline(lightManage);
+  const a = await page.getByRole("button",{name:"取消"}).boundingBox();
+  const b = await page.getByRole("button",{name:"保存选择"}).boundingBox();
+  assert.ok(Math.abs(a.width-b.width) < 1 && Math.abs(a.x+a.width+10-b.x)<1);
+  await page.evaluate(() => {
+    const rpc = window.__moonphaseRpc;
+    window.__moonphaseRpc = (method,input) => {
+      if (method !== "moonphase.projects.track") return rpc(method,input);
+      window.__moonphaseRpc = rpc;
+      return Promise.reject(new Error("offline"));
+    };
+  });
+  await submit.click();
+  await page.getByText("未能保存，请重试。").waitFor();
+  assert.deepEqual(store.snapshot(),initial);
+  await submit.click();
+  await page.getByText("星图手册",{exact:true}).first().waitFor();
+  assert.equal(await page.getByTestId("project-row-" + pMoon.id).count(),0);
+  assert.equal(await rows.count(),4);
+  await shot("10-selection");
+  const {createMoonphaseAgentTools} = await import(repoUrl("server/agent-tools.ts"));
+  const tool = createMoonphaseAgentTools(store).find(t => t.name === "moonphase_upsert_project");
+  const toggle = (p, tracked) => tool.execute({name:p.name,projectId:p.id, tracked},{agent:{id:"test"}});
+  await toggle(pMoon,true);
+  await toggle(pStage,false);
+  await page.getByTestId("project-row-" + pMoon.id).waitFor();
+  await page.getByTestId("project-row-" + pStage.id).waitFor({state:"detached"});
+  await page.getByTestId("project-row-" + pMoon.id).click();
+  await page.getByTestId("history-" + pMoon.id).waitFor();
+  await shot("11-agent");
+  await page.setViewportSize({width:360,height:780});
+  await page.getByRole("button",{name:"返回项目列表"}).waitFor();
+  await pick.click();
+  await moon.click();
+  await shot("12-mobile-manage");
+  await submit.click();
+  await rows.first().waitFor();
+  const panel = await openMountedPage(t, {store, mode:"workspace-panel",viewport:{width:360,height:640}});
+  await panel.getByText(/尚未跟踪此项目/).waitFor();
+  await verifyReader(panel, "13-workspace-untracked");
+  const persisted = new MoonphaseStore(initial.storagePath);
+  assert.equal(persisted.snapshot().projects.find(p => p.id===pMoon.id).tracked,false);
+  assert.deepEqual(persisted.snapshot().entries,initial.entries);
+  assert.deepEqual(persisted.snapshot().milestones,initial.milestones);
+  persisted.dispose();
+});
+
+test("Long timelines retain the current project across background updates and search older records", async t => {
+  const store = new MoonphaseStore(join(tmpDir,"long.json"));
+  const {project} = store.upsertProject({name:"月相仪", tracked:true});
+  const other = store.upsertProject({name:"声纹工坊", tracked:true}).project;
+  for (let i=0; i<51; i++) {
+    store.logProgress({projectId:project.id, title:"记录第" + (i+1) + "项",
+      occurredAt:new Date(Date.UTC(2026,9,1+i)).toISOString()});
+  }
+  const page = await openMountedPage(t, {store,viewport:{width:1000,height:680}});
+  const more = page.getByText("查看更早记录");
+  await more.waitFor();
+  store.logProgress({projectId:other.id, title:"新进展",occurredAt:"2026-12-17"});
+  await page.getByText("新进展",{exact:true}).waitFor();
+  const oldest = page.getByText("记录第1项",{exact:true});
+  assert.equal(await oldest.count(),0);
+  await more.click();
+  await oldest.scrollIntoViewIfNeeded();
+  await page.getByPlaceholder("查找记录").fill("第1项");
+  await oldest.waitFor();
+  assert.equal(await more.count(),0);
+  assert.equal(await page.getByTestId("history-"+project.id).count(),1);
+});
+
+test("Timeline and compact plan support symmetrical expand and collapse animations and keep meaningful statuses", async t => {
+  const { store, pMoon } = seedSyntheticStore(join(tmpDir, "motion.json"));
+  // Add an activity-only project ("有动态") to verify meaningful status text is preserved without phase names
+  const { project: pAct } = store.upsertProject({
+    tracked: true,
+    name: "星图脉动实验",
+    summary: "只同步代码动态，尚未设置比例",
+    phase: "new_moon",
+    progress: 0,
+  });
+  store.logProgress({
+    projectId: pAct.id,
+    title: "推送初始结构",
+    source: "git",
+    occurredAt: "2026-12-16T18:00:00.000Z",
+  });
+
   const page = await openMountedPage(t, {
     store,
-    mode: "screen",
-    themeName: "dark",
-    viewport: { width: 1440, height: 900 },
-  });
-  await page.waitForSelector('[data-testid="moonphase-overview"]');
-  await assertZeroOverflowAndNoOutline(page);
-
-  // Verify 0px shift on hover over a project row
-  const rowLoc = page.locator(`[data-testid="project-row-${pMoon.id}"]`);
-  const beforeBox = await rowLoc.boundingBox();
-  await rowLoc.hover();
-  await page.waitForTimeout(60);
-  const afterBox = await rowLoc.boundingBox();
-  assert.equal(Math.round(beforeBox.height), Math.round(afterBox.height), "Hover must cause 0px height shift");
-  assert.equal(Math.round(beforeBox.width), Math.round(afterBox.width), "Hover must cause 0px width shift");
-  await page.mouse.move(10, 10);
-  await page.waitForTimeout(60);
-
-  // Verify Pending Proposals section is visible on Overview and supports edit-accept + dismiss
-  await page.waitForSelector('[data-testid="moonphase-proposals-section"]');
-  assert.equal(await page.locator('[data-testid^="proposal-row-"]').count(), 2);
-
-  if (shotsDir) {
-    await page.screenshot({ path: join(shotsDir, "01-overview-dark-1440.png"), animations: "disabled" });
-  }
-
-  // Test horizon switching + trajectory project switch + filter + search
-  await page.click('[data-testid="horizon-180d"]');
-  await page.click(`[data-testid="trajectory-project-${pStage.id}"]`);
-  await page.click('[data-testid="filter-stagnant"]');
-  assert.equal(await page.locator('[data-testid^="project-row-"]').count(), 1);
-  await page.click('[data-testid="filter-all"]');
-  await page.fill('[data-testid="moonphase-search-input"]', "星穹");
-  assert.equal(await page.locator('[data-testid^="project-row-"]').count(), 1);
-  await page.fill('[data-testid="moonphase-search-input"]', "");
-  assert.equal(await page.locator('[data-testid^="project-row-"]').count(), 5);
-  await page.click('[data-testid="horizon-90d"]');
-
-  // Test Tier 3 overflow menu + Esc dismissal
-  await page.click('[data-testid="moonphase-overflow-btn"]');
-  await page.waitForSelector('[data-testid="moonphase-overflow-menu"]');
-  await page.keyboard.press("Escape");
-  assert.equal(await page.locator('[data-testid="moonphase-overflow-menu"]').count(), 0);
-
-  // 2. Wide Desktop Light Overview
-  const lightPage = await openMountedPage(t, {
-    store,
-    mode: "screen",
     themeName: "light",
-    viewport: { width: 1440, height: 900 },
+    viewport: { width: 1200, height: 850 },
+    reducedMotion: "no-preference",
+    params: { projectId: pMoon.id },
   });
-  await lightPage.waitForSelector('[data-testid="moonphase-overview"]');
-  await assertZeroOverflowAndNoOutline(lightPage);
-  if (shotsDir) {
-    await lightPage.screenshot({ path: join(shotsDir, "02-overview-light-1440.png"), animations: "disabled" });
-  }
+  await page.getByTestId("history-" + pMoon.id).waitFor();
 
-  // 3. Standard Desktop 1200x800: Timeline + Project Detail + Log Progress Modal
-  const stdPage = await openMountedPage(t, {
-    store,
-    mode: "screen",
-    themeName: "dark",
-    viewport: { width: 1200, height: 800 },
+  // Verify "有动态" stays visible on the activity-only row without "新月"
+  const actRowText = await page.getByTestId("project-row-" + pAct.id).innerText();
+  assert.match(actRowText, /有动态/);
+  assert.doesNotMatch(actRowText, /新月|进行中/);
+
+  // Verify hero diamond emblem SVG (and brand square icon when opening Manage projects)
+  const iconCheck = await page.evaluate(() => {
+    const heroSvg = document.querySelector('[data-testid="hero-phase-emblem"] svg');
+    return {
+      hasHeroDiamond: Boolean(heroSvg?.querySelector('path[d*="L53.5 28"]')),
+      hasDeprecatedTopbar: Boolean(document.querySelector('[data-testid="moonphase-topbar"]')),
+    };
   });
-  await stdPage.waitForSelector('[data-testid="moonphase-overview"]');
-  await stdPage.click('[data-testid="moonphase-tab-timeline"]');
-  await stdPage.waitForSelector('[data-testid="moonphase-timeline"]');
-  await assertZeroOverflowAndNoOutline(stdPage);
-  if (shotsDir) {
-    await stdPage.screenshot({ path: join(shotsDir, "03-timeline-dark-1200.png"), animations: "disabled" });
-  }
+  assert.equal(iconCheck.hasHeroDiamond, true, "Hero moon phase icon must be framed in a diamond ornament");
+  assert.equal(iconCheck.hasDeprecatedTopbar, false, "Deprecated topbar with total count must not render");
+  await page.getByTestId("manage-projects-button").click();
+  await page.getByTestId("manage-title").waitFor();
+  const hasBrandSquare = await page.evaluate(() => Boolean(document.querySelector('[data-testid="manage-brand-icon"] svg rect')));
+  assert.equal(hasBrandSquare, true, "Plugin icon must have outer square rect frame");
+  await page.getByText("取消", { exact: true }).click();
+  await page.getByTestId("history-" + pMoon.id).waitFor();
 
-  // Filter timeline by milestone and back to all
-  await stdPage.click('[data-testid="timeline-filter-milestone"]');
-  assert.ok((await stdPage.locator('[data-testid^="timeline-entry-"]').count()) >= 1);
-  await stdPage.click('[data-testid="timeline-filter-all"]');
+  // Verify symmetrical expand AND collapse animation on first expandable timeline row
+  const event = page.locator('[data-testid^="event-"]').first();
+  const eventId = (await event.getAttribute("data-testid")).replace(/^event-/, "");
+  const detailSel = `[data-testid="tl-detail-${eventId}"]`;
+  const chevronSel = `[data-testid="tl-chevron-${eventId}"]`;
+  const collapsedRowHeight = (await event.boundingBox()).height;
 
-  // Open Project Detail view
-  await stdPage.click('[data-testid="moonphase-tab-overview"]');
-  await stdPage.click(`[data-testid="project-row-${pMoon.id}"]`);
-  await stdPage.waitForSelector('[data-testid="moonphase-project-detail"]');
-  await assertZeroOverflowAndNoOutline(stdPage);
-  if (shotsDir) {
-    await stdPage.screenshot({ path: join(shotsDir, "04-project-detail-dark-1200.png"), animations: "disabled" });
-  }
-
-  // Add a real milestone and verify persistence in store
-  await stdPage.fill('[data-testid="milestone-add-input"]', "完成首版实机安装验证");
-  await stdPage.click('[data-testid="milestone-add-submit"]');
-  await stdPage.waitForTimeout(80);
-  assert.equal(
-    store.snapshot().milestones.some((m) => m.title === "完成首版实机安装验证"),
-    true,
+  // Expand: capture mid-flight transition style & height
+  await event.click();
+  await page.waitForSelector(detailSel);
+  const expandMid = await page.evaluate((sel) => {
+    return new Promise((resolve) => {
+      const samples = [];
+      const start = performance.now();
+      function tick() {
+        const el = document.querySelector(sel);
+        if (el) {
+          const cs = getComputedStyle(el);
+          samples.push({
+            t: Math.round(performance.now() - start),
+            h: el.getBoundingClientRect().height,
+            dur: cs.transitionDuration,
+            timing: cs.transitionTimingFunction,
+            prop: cs.transitionProperty,
+          });
+        }
+        if (performance.now() - start < 140) requestAnimationFrame(tick);
+        else resolve(samples);
+      }
+      requestAnimationFrame(tick);
+    });
+  }, detailSel);
+  await page.waitForTimeout(220);
+  const fullDetailHeight = await page.locator(detailSel).evaluate((el) => el.getBoundingClientRect().height);
+  assert.ok(fullDetailHeight > 16, `Expected expanded detail height > 16, got ${fullDetailHeight}`);
+  const expandAnimated = expandMid.find((s) => s.dur.includes("0.2s"));
+  assert.ok(expandAnimated, `Expected 200ms expand transition, samples: ${JSON.stringify(expandMid)}`);
+  assert.equal(expandAnimated.timing, "cubic-bezier(0.4, 0, 0.2, 1)");
+  assert.ok(
+    expandMid.some((s) => s.h > 0 && s.h < fullDetailHeight - 0.5),
+    `Expected intermediate expand height between 0 and ${fullDetailHeight}, samples: ${JSON.stringify(expandMid)}`,
   );
 
-  // Open Log Progress Modal, capture modal screenshot, then submit real progress entry
-  await stdPage.click('[data-testid="moonphase-primary-log"]');
-  await stdPage.waitForSelector('[data-testid="moonphase-log-modal"]');
-  await stdPage.fill('[data-testid="log-modal-title-input"]', "完成长期趋势视图与交互细节打磨");
-  await stdPage.fill('[data-testid="log-modal-progress-input"]', "86");
-  if (shotsDir) {
-    await stdPage.screenshot({ path: join(shotsDir, "05-log-modal-dark-1200.png"), animations: "disabled" });
-  }
-  await stdPage.click('[data-testid="log-modal-submit"]');
-  await stdPage.waitForTimeout(80);
-  assert.equal(await stdPage.locator('[data-testid="moonphase-log-modal"]').count(), 0);
-  const updatedMoon = store.snapshot().projects.find((p) => p.id === pMoon.id);
-  assert.equal(updatedMoon.progress, 86);
-
-  // 4. Workspace Panel (380x760 Explorer width)
-  const panelPage = await openMountedPage(t, {
-    store,
-    mode: "workspace-panel",
-    themeName: "dark",
-    viewport: { width: 380, height: 760 },
-    compact: false,
+  // Verify chevron transition & rotated state
+  const chevronExpanded = await page.locator(chevronSel).evaluate((el) => {
+    const cs = getComputedStyle(el);
+    return { transform: cs.transform, dur: cs.transitionDuration, timing: cs.transitionTimingFunction };
   });
-  await panelPage.waitForSelector('[data-testid="moonphase-workspace-panel"]');
-  await assertZeroOverflowAndNoOutline(panelPage);
-  if (shotsDir) {
-    await panelPage.screenshot({ path: join(shotsDir, "06-workspace-panel-dark.png"), animations: "disabled" });
-  }
-  await panelPage.fill('[data-testid="workspace-quick-title"]', "补充工作区快捷进展记录");
-  await panelPage.fill('[data-testid="workspace-quick-progress"]', "88");
-  await panelPage.click('[data-testid="workspace-quick-submit"]');
-  await panelPage.waitForTimeout(80);
-  assert.equal(store.snapshot().projects.find((p) => p.id === pMoon.id).progress, 88);
+  assert.ok(chevronExpanded.dur.includes("0.2s"), `Expected chevron 200ms transition: ${JSON.stringify(chevronExpanded)}`);
+  assert.notEqual(chevronExpanded.transform, "none", "Expanded chevron should be rotated 90deg");
 
-  // 5. Compact Narrow Layout (480x860)
-  const compactPage = await openMountedPage(t, {
+  // Collapse: capture mid-flight transition style & height to prove symmetrical collapse animation
+  await event.click();
+  const collapseMid = await page.evaluate((sel) => {
+    return new Promise((resolve) => {
+      const samples = [];
+      const start = performance.now();
+      function tick() {
+        const el = document.querySelector(sel);
+        if (el) {
+          const cs = getComputedStyle(el);
+          samples.push({
+            t: Math.round(performance.now() - start),
+            h: el.getBoundingClientRect().height,
+            dur: cs.transitionDuration,
+            timing: cs.transitionTimingFunction,
+          });
+        }
+        if (performance.now() - start < 160) requestAnimationFrame(tick);
+        else resolve(samples);
+      }
+      requestAnimationFrame(tick);
+    });
+  }, detailSel);
+  const collapseAnimated = collapseMid.find((s) => s.dur.includes("0.2s"));
+  assert.ok(collapseAnimated, `Expected 200ms collapse transition, samples: ${JSON.stringify(collapseMid)}`);
+  assert.equal(collapseAnimated.timing, expandAnimated.timing, "Collapse easing must match expand easing");
+  assert.ok(
+    collapseMid.some((s) => s.h > 0.5 && s.h < fullDetailHeight - 0.5),
+    `Expected intermediate collapse height between 0 and ${fullDetailHeight}, samples: ${JSON.stringify(collapseMid)}`,
+  );
+
+  // After collapse finishes, detail unmounts and row returns to original height
+  await page.locator(detailSel).waitFor({ state: "detached", timeout: 1000 });
+  const restoredRowHeight = (await event.boundingBox()).height;
+  assert.ok(Math.abs(restoredRowHeight - collapsedRowHeight) < 1, `Row height should restore (${collapsedRowHeight} vs ${restoredRowHeight})`);
+
+  // Rapid reversal mid-collapse: expand -> settle -> collapse -> immediately re-open mid-flight -> settles open
+  await event.click();
+  await page.waitForTimeout(280);
+  await event.click();
+  await page.waitForTimeout(80);
+  await event.click();
+  await page.waitForTimeout(280);
+  assert.equal(await page.locator(detailSel).count(), 1, "Rapid reversal mid-collapse must stay open");
+  assert.equal(await event.getAttribute("aria-expanded"), "true");
+
+  // Also test compact plan (Steps) symmetrical expand & collapse animation
+  const mobile = await openMountedPage(t, {
     store,
-    mode: "screen",
-    themeName: "dark",
-    viewport: { width: 480, height: 860 },
+    themeName: "light",
+    viewport: { width: 390, height: 844 },
     compact: true,
+    reducedMotion: "no-preference",
   });
-  await compactPage.waitForSelector('[data-testid="moonphase-overview"]');
-  await assertZeroOverflowAndNoOutline(compactPage);
-  if (shotsDir) {
-    await compactPage.screenshot({ path: join(shotsDir, "07-overview-compact-dark-480.png"), animations: "disabled" });
-  }
-
-  // 6. Empty State (1200x800)
-  const emptyStore = new MoonphaseStore(join(tmpDir, "empty.json"), () => FIXED_NOW);
-  const emptyPage = await openMountedPage(t, {
-    store: emptyStore,
-    mode: "screen",
-    themeName: "dark",
-    viewport: { width: 1200, height: 800 },
+  await mobile.getByTestId("project-row-" + pMoon.id).click();
+  await mobile.getByTestId("steps-toggle").waitFor();
+  await mobile.getByTestId("steps-toggle").click();
+  await mobile.getByTestId("steps-collapsible").waitFor();
+  await mobile.waitForTimeout(280);
+  const fullStepsH = await mobile.getByTestId("steps-collapsible").evaluate((el) => el.getBoundingClientRect().height);
+  assert.ok(fullStepsH > 40);
+  await mobile.getByTestId("steps-toggle").click();
+  const stepsCollapseMid = await mobile.evaluate(() => {
+    return new Promise((resolve) => {
+      const samples = [];
+      const start = performance.now();
+      function tick() {
+        const el = document.querySelector('[data-testid="steps-collapsible"]');
+        if (el) {
+          const cs = getComputedStyle(el);
+          samples.push({ h: el.getBoundingClientRect().height, dur: cs.transitionDuration });
+        }
+        if (performance.now() - start < 160) requestAnimationFrame(tick);
+        else resolve(samples);
+      }
+      requestAnimationFrame(tick);
+    });
   });
-  await emptyPage.waitForSelector('[data-testid="moonphase-empty-state"]');
-  await assertZeroOverflowAndNoOutline(emptyPage);
-  if (shotsDir) {
-    await emptyPage.screenshot({ path: join(shotsDir, "08-empty-state-dark-1200.png"), animations: "disabled" });
-  }
-
-  // 7. Settings Screen render check + screenshot
-  const settingsPage = await openMountedPage(t, {
-    store,
-    mode: "settings",
-    themeName: "dark",
-    viewport: { width: 960, height: 1120 },
-  });
-  await settingsPage.waitForSelector('[data-testid="moonphase-settings-screen"]');
-  await assertZeroOverflowAndNoOutline(settingsPage);
-  if (shotsDir) {
-    await settingsPage.screenshot({ path: join(shotsDir, "09-settings-dark-960.png"), animations: "disabled" });
-  }
-
-  // 8. Exercise Proposal Edit-Accept & Entry Correction end-to-end
-  const reviewPage = await openMountedPage(t, {
-    store,
-    mode: "screen",
-    themeName: "dark",
-    viewport: { width: 1200, height: 800 },
-  });
-  await reviewPage.waitForSelector('[data-testid="moonphase-proposals-section"]');
-  const firstPropId = store.snapshot().proposals.find((p) => p.status === "pending")?.id;
-  assert.ok(firstPropId);
-  await reviewPage.click(`[data-testid="proposal-edit-${firstPropId}"]`);
-  await reviewPage.waitForSelector('[data-testid="moonphase-edit-entry-modal"]');
-  await reviewPage.fill('[data-testid="edit-entry-progress-input"]', "90");
-  await reviewPage.click('[data-testid="edit-entry-submit"]');
-  await reviewPage.waitForTimeout(80);
-  const acceptedProp = store.snapshot().proposals.find((p) => p.id === firstPropId);
-  assert.equal(acceptedProp?.status, "accepted");
-  const acceptedEntry = store.snapshot().entries.find((e) => e.title === acceptedProp.title);
-  assert.ok(acceptedEntry);
-
-  // Also test correcting the newly accepted timeline entry via EditEntryModal
-  await reviewPage.click('[data-testid="moonphase-tab-timeline"]');
-  await reviewPage.waitForSelector('[data-testid="moonphase-timeline"]');
-  await reviewPage.hover(`[data-testid="timeline-entry-${acceptedEntry.id}"]`);
-  await reviewPage.click(`[data-testid="edit-entry-${acceptedEntry.id}"]`);
-  await reviewPage.waitForSelector('[data-testid="moonphase-edit-entry-modal"]');
-  await reviewPage.fill('[data-testid="edit-entry-title-input"]', "已通过界面修正的 AI 进展记录");
-  await reviewPage.click('[data-testid="edit-entry-submit"]');
-  await reviewPage.waitForTimeout(80);
-  assert.equal(
-    store.snapshot().entries.find((e) => e.id === acceptedEntry.id)?.title,
-    "已通过界面修正的 AI 进展记录",
+  assert.ok(
+    stepsCollapseMid.some((s) => s.dur.includes("0.2s") && s.h > 0.5 && s.h < fullStepsH - 0.5),
+    `Expected compact steps collapse animation, samples: ${JSON.stringify(stepsCollapseMid)}`,
   );
+  await mobile.getByTestId("steps-collapsible").waitFor({ state: "detached", timeout: 1000 });
 });

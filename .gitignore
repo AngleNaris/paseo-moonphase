@@ -3,3 +3,10 @@ node_modules/
 Thumbs.db
 *.tmp
 *.bak
+.env
+.env.*
+moonphase-store.json*
+docs/live-verify/
+docs/readonly/
+docs/review-shots/
+docs/screenshots/

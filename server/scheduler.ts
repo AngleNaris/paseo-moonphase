@@ -10,6 +10,7 @@ const REMINDER_COOLDOWN_DAYS = 7;
 export interface SchedulerOptions {
   readonly store: MoonphaseStore;
   readonly getSettings: () => MoonSettings;
+  readonly refreshProjects?: () => Promise<void>;
   readonly notifications?: PluginNotifications;
   readonly now?: () => Date;
 }
@@ -54,6 +55,13 @@ export class MoonphaseScheduler {
     this.running = true;
     try {
       const settings = this.options.getSettings();
+      if (settings.autoSyncProjects) {
+        try {
+          await this.options.refreshProjects?.();
+        } catch (err) {
+          console.warn("[paseo-moonphase] discovery skipped:", errorText(err));
+        }
+      }
       let syncedProjects = 0;
       if (settings.autoSyncGit || settings.autoSyncStarcode) {
         const res = await syncProjectSignals(this.options.store, {
@@ -72,7 +80,7 @@ export class MoonphaseScheduler {
         const cooldownMs = REMINDER_COOLDOWN_DAYS * DAY_MS;
 
         const due = snap.projects.filter((p) => {
-          if (!isProjectStagnant(p, settings.stagnantDays, nowMs)) return false;
+          if (!p.tracked || !isProjectStagnant(p, settings.stagnantDays, nowMs)) return false;
           const lastReminded = parseIsoMs(snap.lastRemindedAtByProject[p.id]);
           return lastReminded === null || nowMs - lastReminded >= cooldownMs;
         });
@@ -85,7 +93,7 @@ export class MoonphaseScheduler {
           const suffix = due.length > 3 ? ` 等 ${due.length} 个项目` : "";
           const sendRes = await this.options.notifications.send({
             title: "月相仪 · 长期进度回看提醒",
-            body: `${names}${suffix}已超过 ${settings.stagnantDays} 天未记录新进展，点击打开月相仪复盘或补录。`,
+            body: `${names}${suffix}已超过 ${settings.stagnantDays} 天没有新进展。`,
             key: `moonphase-stagnant-${due.map((p) => p.id).sort().join(",")}`,
             open: { type: "screen", screenId: "moonphase" },
           });

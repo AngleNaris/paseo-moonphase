@@ -155,11 +155,28 @@ test("client/ files outside client/web.ts contain zero HTML tags, DOM globals, c
 test("all inline SVG icons pass Paseo findSvgIconProblem validation", async () => {
   const iconsMod = await import(repoUrl("client/icons.ts"));
   assert.equal(findSvgIconProblem(iconsMod.MOONPHASE_SVG_ICON.svg), null);
+  assert.equal(findSvgIconProblem(iconsMod.MOONPHASE_ORBIT_EMBLEM.svg), null);
+  assert.equal(findSvgIconProblem(iconsMod.SORT_DESC_ICON.svg), null);
+  assert.equal(findSvgIconProblem(iconsMod.SORT_ASC_ICON.svg), null);
   for (const [phase, icon] of Object.entries(iconsMod.PHASE_SVG_ICONS)) {
     assert.equal(
       findSvgIconProblem(icon.svg),
       null,
       `Phase icon ${phase} failed Paseo SVG validation`,
+    );
+  }
+  for (const [phase, icon] of Object.entries(iconsMod.PHASE_DIAL_ICONS)) {
+    assert.equal(
+      findSvgIconProblem(icon.svg),
+      null,
+      `Phase dial icon ${phase} failed Paseo SVG validation`,
+    );
+  }
+  for (const [kind, icon] of Object.entries(iconsMod.EVENT_NODE_ICONS)) {
+    assert.equal(
+      findSvgIconProblem(icon.svg),
+      null,
+      `Event node icon ${kind} failed Paseo SVG validation`,
     );
   }
 });

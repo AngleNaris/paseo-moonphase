@@ -36,6 +36,14 @@ function toCssStyle(raw, defaults = {}) {
       out.lineHeight = v + "px";
     } else if (k === "fontWeight") {
       out.fontWeight = String(v);
+    } else if (k === "transform" && Array.isArray(v)) {
+      out.transform = v
+        .map((entry) =>
+          Object.entries(entry)
+            .map(([fn, val]) => fn + "(" + (typeof val === "number" && !fn.startsWith("scale") ? val + "px" : val) + ")")
+            .join(" "),
+        )
+        .join(" ");
     } else if (typeof v === "number" && !UNITLESS.has(k)) {
       out[k] = v + "px";
     } else {
@@ -51,6 +59,12 @@ function toCssStyle(raw, defaults = {}) {
   if (s.borderBottomWidth !== undefined && out.borderBottomStyle === undefined) {
     out.borderBottomStyle = "solid";
   }
+  if (s.borderLeftWidth !== undefined && out.borderLeftStyle === undefined) {
+    out.borderLeftStyle = "solid";
+  }
+  if (s.borderRightWidth !== undefined && out.borderRightStyle === undefined) {
+    out.borderRightStyle = "solid";
+  }
   return out;
 }
 
@@ -58,7 +72,7 @@ export const Platform = { OS: "web" };
 export const StyleSheet = { create: (obj) => obj };
 
 export const View = React.forwardRef(function View(
-  { style, testID, pointerEvents, onPointerEnter, onPointerLeave, children, ...rest },
+  { style, testID, onLayout, pointerEvents, role, accessibilityRole, accessibilityLabel, accessibilityValue, onPointerEnter, onPointerLeave, children, ...rest },
   ref,
 ) {
   const css = toCssStyle(style, {
@@ -69,10 +83,31 @@ export const View = React.forwardRef(function View(
     minHeight: 0,
   });
   if (pointerEvents) css.pointerEvents = pointerEvents;
+  const el = React.useRef(null);
+  const handler = React.useRef(onLayout);
+  handler.current = onLayout;
+  React.useImperativeHandle(ref, () => el.current);
+  React.useLayoutEffect(() => {
+    if (!handler.current) return;
+    const observer = new ResizeObserver(([entry]) => handler.current?.({ nativeEvent: { layout: entry.contentRect } }));
+    observer.observe(el.current);
+    return () => observer.disconnect();
+  }, []);
   return React.createElement(
     "div",
     {
-      ref,
+      ref: el,
+      role:
+        role ??
+        (accessibilityRole === "progressbar" ||
+        accessibilityRole === "tablist" ||
+        accessibilityRole === "radiogroup"
+          ? accessibilityRole
+          : undefined),
+      "aria-label": accessibilityLabel,
+      "aria-valuemin": accessibilityValue?.min,
+      "aria-valuemax": accessibilityValue?.max,
+      "aria-valuenow": accessibilityValue?.now,
       "data-testid": testID,
       style: css,
       onPointerEnter,
@@ -106,10 +141,10 @@ export const ScrollView = React.forwardRef(function ScrollView(
   );
 });
 
-export function Text({ style, numberOfLines, testID, children }) {
+export function Text({ style, numberOfLines, testID, accessibilityRole, children }) {
   const css = toCssStyle(style, {
     boxSizing: "border-box",
-    margin: 0,
+    margin: 0, overflowWrap: "anywhere",
   });
   if (numberOfLines === 1) {
     css.overflow = "hidden";
@@ -121,7 +156,16 @@ export function Text({ style, numberOfLines, testID, children }) {
     css.WebkitBoxOrient = "vertical";
     css.overflow = "hidden";
   }
-  return React.createElement("span", { "data-testid": testID, style: css }, children);
+  return React.createElement(
+    "span",
+    {
+      "data-testid": testID,
+      role: accessibilityRole === "header" ? "heading" : undefined,
+      "aria-level": accessibilityRole === "header" ? 1 : undefined,
+      style: css,
+    },
+    children,
+  );
 }
 
 export function Pressable({
@@ -147,15 +191,23 @@ export function Pressable({
     position: "relative",
     userSelect: "none",
   });
-  const role = accessibilityRole === "tab" ? "tab" : "button";
+  const role = accessibilityRole ?? "button";
   return React.createElement(
     "div",
     {
       role,
       tabIndex: disabled ? -1 : 0,
       "aria-label": accessibilityLabel,
+      "aria-expanded": accessibilityState?.expanded,
+      "aria-checked":
+        accessibilityState?.checked !== undefined
+          ? String(Boolean(accessibilityState.checked))
+          : undefined,
       "aria-disabled": disabled ? "true" : undefined,
-      "aria-selected": accessibilityState?.selected ? "true" : undefined,
+      "aria-selected":
+        accessibilityState?.selected !== undefined
+          ? String(Boolean(accessibilityState.selected))
+          : undefined,
       "data-testid": testID,
       style: css,
       onPointerEnter,
@@ -181,7 +233,7 @@ export function Pressable({
 }
 
 export const TextInput = React.forwardRef(function TextInput(
-  { style, testID, value, onChangeText, placeholder, multiline, numberOfLines, editable = true },
+  { style, testID, value, onChangeText, placeholder, onFocus, onBlur, multiline, numberOfLines, editable = true },
   ref,
 ) {
   const css = toCssStyle(style, {
@@ -196,7 +248,7 @@ export const TextInput = React.forwardRef(function TextInput(
     ref,
     "data-testid": testID,
     value: value ?? "",
-    placeholder,
+    placeholder, onFocus, onBlur,
     rows: multiline ? numberOfLines ?? 3 : undefined,
     disabled: !editable,
     style: css,
@@ -297,6 +349,11 @@ const LUCIDE_PATHS = {
   CircleDot: '<circle cx="12" cy="12" r="10"/><circle cx="12" cy="12" r="3" fill="currentColor"/>',
   Circle: '<circle cx="12" cy="12" r="10"/>',
   X: '<path d="M18 6 6 18M6 6l12 12"/>',
+  ChevronRight: '<path d="m9 18 6-6-6-6"/>',
+  ChevronDown: '<path d="m6 9 6 6 6-6"/>',
+  Search: '<circle cx="11" cy="11" r="8"/><path d="m21 21-4.3-4.3"/>',
+  Check: '<path d="M20 6 9 17l-5-5"/>',
+  Calendar: '<path d="M8 2v4"/><path d="M16 2v4"/><rect width="18" height="18" x="3" y="4" rx="2"/><path d="M3 10h18"/>',
   FileText: '<path d="M15 2H6a2 2 0 0 0-2 2v16a2 2 0 0 0 2 2h12a2 2 0 0 0 2-2V7Z"/><path d="M14 2v4a2 2 0 0 0 2 2h4"/><path d="M10 9H8M16 13H8M16 17H8"/>',
   Maximize2: '<polyline points="15 3 21 3 21 9"/><polyline points="9 21 3 21 3 15"/><line x1="21" x2="14" y1="3" y2="10"/><line x1="3" x2="10" y1="21" y2="14"/>',
 };

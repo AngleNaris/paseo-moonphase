@@ -78,7 +78,7 @@ test("Git & Starcode scanners sync real commits, tags, and tasks idempotently wi
 
     const store = new MoonphaseStore(storePath);
     const { project } = store.upsertProject({
-      name: "Sample Repo",
+      name: "Sample Repo", tracked: true,
       rootPath: repoDir,
       progressMode: "milestones",
     });
@@ -160,7 +160,7 @@ test("turn signal extractor, proposal inbox review, dismissal suppression, and e
   const dir = mkdtempSync(join(tmpdir(), "moonphase-prop-"));
   try {
     const store = new MoonphaseStore(join(dir, "store.json"));
-    const { project } = store.upsertProject({ name: "MoonTest", rootPath: "C:\\_MY_WORK\\MoonTest" });
+    const { project } = store.upsertProject({ name: "MoonTest", tracked: true, rootPath: "C:\\_MY_WORK\\MoonTest" });
 
     const p1 = store.proposeProgress({
       projectId: project.id,
@@ -229,7 +229,7 @@ test("scheduler enforces 7-day per-project reminder cooldown and respects disabl
   try {
     const fixedNow = new Date("2026-12-17T10:00:00.000Z");
     const store = new MoonphaseStore(join(dir, "sched-store.json"), () => fixedNow);
-    const { project } = store.upsertProject({ name: "沉寂项目" });
+    const { project } = store.upsertProject({ name: "沉寂项目", tracked: true });
     store.logProgress({
       projectId: project.id,
       title: "旧记录",
@@ -341,82 +341,97 @@ test("standalone stdio MCP server (bin/moonphase-mcp.mjs) & CLI (bin/moonphase-c
       windowsHide: true,
     });
 
-    const responses = [];
-    let outBuf = "";
-    const waitForId = (targetId) =>
-      new Promise((resolve, reject) => {
-        const timer = setTimeout(() => reject(new Error(`Timeout waiting for MCP response ${targetId}`)), 5000);
-        const check = () => {
-          const hit = responses.find((r) => r.id === targetId);
-          if (hit) {
-            clearTimeout(timer);
-            resolve(hit);
-          }
-        };
-        child.stdout.on("data", (chunk) => {
-          outBuf += chunk.toString("utf8");
-          let nl;
-          while ((nl = outBuf.indexOf("\n")) >= 0) {
-            const line = outBuf.slice(0, nl).trim();
-            outBuf = outBuf.slice(nl + 1);
-            if (line) {
-              responses.push(JSON.parse(line));
-              check();
+    console.log("MCP test", child.pid, process.execPath, mcpScript, new Date().toISOString(), "stdio only");
+    try {
+      const responses = [];
+      let outBuf = "";
+      const waitForId = (targetId) =>
+        new Promise((resolve, reject) => {
+          const timer = setTimeout(() => reject(new Error(`Timeout waiting for MCP response ${targetId}`)), 5000);
+          const check = () => {
+            const hit = responses.find((r) => r.id === targetId);
+            if (hit) {
+              clearTimeout(timer);
+              resolve(hit);
             }
-          }
+          };
+          child.stdout.on("data", (chunk) => {
+            outBuf += chunk.toString("utf8");
+            let nl;
+            while ((nl = outBuf.indexOf("\n")) >= 0) {
+              const line = outBuf.slice(0, nl).trim();
+              outBuf = outBuf.slice(nl + 1);
+              if (line) {
+                responses.push(JSON.parse(line));
+                check();
+              }
+            }
+          });
+          check();
         });
-        check();
+
+      const send = (obj) => child.stdin.write(`${JSON.stringify(obj)}\n`);
+
+      send({ jsonrpc: "2.0", id: 1, method: "initialize", params: { protocolVersion: "2024-11-05" } });
+      const initRes = await waitForId(1);
+      assert.equal(initRes.result.serverInfo.name, "paseo-moonphase");
+
+      send({ jsonrpc: "2.0", id: 2, method: "tools/list", params: {} });
+      const listRes = await waitForId(2);
+      assert.equal(listRes.result.tools.length, 6);
+
+      send({
+        jsonrpc: "2.0",
+        id: 3,
+        method: "tools/call",
+        params: {
+          name: "moonphase_log_progress",
+          arguments: {
+            projectName: "星海工坊",
+            title: "通过外部 MCP 写入阶段里程碑",
+            progressAfter: 65,
+            kind: "milestone",
+            dedupeKey: "mcp-test-1",
+          },
+        },
       });
+      const callRes = await waitForId(3);
+      assert.equal(callRes.result.structuredContent.ok, true);
+      assert.equal(callRes.result.structuredContent.deduplicated, false);
 
-    const send = (obj) => child.stdin.write(`${JSON.stringify(obj)}\n`);
-
-    send({ jsonrpc: "2.0", id: 1, method: "initialize", params: { protocolVersion: "2024-11-05" } });
-    const initRes = await waitForId(1);
-    assert.equal(initRes.result.serverInfo.name, "paseo-moonphase");
-
-    send({ jsonrpc: "2.0", id: 2, method: "tools/list", params: {} });
-    const listRes = await waitForId(2);
-    assert.equal(listRes.result.tools.length, 6);
-
-    send({
-      jsonrpc: "2.0",
-      id: 3,
-      method: "tools/call",
-      params: {
-        name: "moonphase_log_progress",
-        arguments: {
-          projectName: "星海工坊",
-          title: "通过外部 MCP 写入阶段里程碑",
-          progressAfter: 65,
-          kind: "milestone",
-          dedupeKey: "mcp-test-1",
+      // Repeat with same dedupeKey -> deduplicated!
+      send({
+        jsonrpc: "2.0",
+        id: 4,
+        method: "tools/call",
+        params: {
+          name: "moonphase_log_progress",
+          arguments: {
+            projectName: "星海工坊",
+            title: "通过外部 MCP 写入阶段里程碑",
+            progressAfter: 65,
+            dedupeKey: "mcp-test-1",
+          },
         },
-      },
-    });
-    const callRes = await waitForId(3);
-    assert.equal(callRes.result.structuredContent.ok, true);
-    assert.equal(callRes.result.structuredContent.deduplicated, false);
-
-    // Repeat with same dedupeKey -> deduplicated!
-    send({
-      jsonrpc: "2.0",
-      id: 4,
-      method: "tools/call",
-      params: {
-        name: "moonphase_log_progress",
-        arguments: {
-          projectName: "星海工坊",
-          title: "通过外部 MCP 写入阶段里程碑",
-          progressAfter: 65,
-          dedupeKey: "mcp-test-1",
-        },
-      },
-    });
-    const dupRes = await waitForId(4);
-    assert.equal(dupRes.result.structuredContent.deduplicated, true);
-
-    child.stdin.end();
-    await new Promise((resolve) => child.once("exit", resolve));
+      });
+      const dupRes = await waitForId(4);
+      assert.equal(dupRes.result.structuredContent.deduplicated, true);
+      const call = async (id, name, args) => {
+        send({ jsonrpc:"2.0", id, method:"tools/call", params:{ name, arguments:args } });
+        return (await waitForId(id)).result.structuredContent;
+      };
+      const [candidate] = (await call(5, "moonphase_get_progress", {includeCandidates:true})).projects;
+      assert.equal(candidate.tracked, false);
+      const target = {projectId:candidate.id, name:candidate.name};
+      await call(6, "moonphase_upsert_project", {...target, tracked:true});
+      assert.equal((await call(7, "moonphase_get_progress", {includeAll:true})).projects.length, 1);
+      await call(8, "moonphase_upsert_project", {...target, tracked:false});
+      assert.equal((await call(9, "moonphase_get_progress", {includeAll:true})).projects.length, 0);
+    } finally {
+      child.stdin.end();
+      if (child.exitCode === null && child.signalCode === null) await new Promise((resolve) => child.once("exit", resolve));
+      console.log("MCP closed", child.pid, child.exitCode);
+    }
 
     // 2. Verify CLI reads and writes the exact same store atomically
     const cliOut = execFileSync(
@@ -450,5 +465,105 @@ test("standalone stdio MCP server (bin/moonphase-mcp.mjs) & CLI (bin/moonphase-c
     assert.equal(snap.entries.length, 2); // 1 MCP milestone + 1 CLI milestone completion
   } finally {
     rmSync(dir, { recursive: true, force: true });
+  }
+});
+
+test("Discovery, completed turns and milestone updates work without opening an editor", async () => {
+  const dir = mkdtempSync(join(tmpdir(), "moonphase-automatic-"));
+  const oldHome = process.env.PASEO_HOME;
+  process.env.PASEO_HOME = dir;
+  const hooks = new Map(), handlers = new Map();
+  const settings = { ...contracts.DEFAULT_MOON_SETTINGS, turnCaptureMode: "propose",
+    autoSyncGit: false, autoSyncStarcode: false };
+  assert.equal(contracts.DEFAULT_MOON_SETTINGS.turnCaptureMode, "auto");
+  const projects = [];
+  let currentTurn;
+  let message = "正在运行测试，下一步准备整理结果。";
+  const paseo = {
+    projects: { async list() { return { projects }; } },
+    agents: { ref() { return { timeline: { async refetch() {
+      return { entries: [{turnId: currentTurn, item: {type:"tool_call", name:"exec_command"}},
+        {turnId: currentTurn, item: {type:"assistant_message", text: message}},
+        {turnId:"unrelated", item:{type:"assistant_message", text:"已完成其他会话的无关工作。"}}] };
+    } } }; } },
+  };
+  const cleanup = contributeServer({
+    registerSettings() {
+      return { read: async () => ({status: "ready", values: settings}), subscribe(fn) {
+        fn({status: "ready", values: settings}); return () => {};
+      } };
+    },
+    addHook(name, fn) { hooks.set(name, fn); return () => hooks.delete(name); },
+    handle(contract, fn) { handlers.set(contract.name, fn); },
+  });
+  try {
+    const state = () => handlers.get("moonphase.state.get")({}, {paseo});
+    assert.equal((await state()).projects.length, 0);
+    const cwd = join(dir, "nested");
+    projects.push({ projectId: "parent", projectDisplayName: "Parent", projectRootPath: dir },
+      { projectId: "child", projectDisplayName: "Child", projectRootPath: cwd });
+    await hooks.get("workspace.create.after")({ workspace: { projectId: "child", cwd } }, {paseo});
+    const found = await state();
+    assert.equal(found.projects.length, 2);
+    const projectId = found.projects.find(p => p.name === "Child").id;
+    assert.equal(found.pulses.length, 0);
+    assert.equal(found.projects.every(p => !p.tracked), true);
+    const track = tracked => handlers.get("moonphase.projects.track")({changes:[{projectId, tracked}]});
+    track(true);
+    const turn = turnId => {
+      currentTurn = turnId;
+      return hooks.get("agent.turn.after")({
+        agent: {id: "agent", cwd: join(cwd, "src")}, turnId, outcome: {kind: "completed"},
+      }, {paseo});
+    };
+    await turn("first");
+    message = "测试尚未通过，功能还没有完成。";
+    await turn("second");
+    message = "已完成照片预览，现在可以查看相册了。";
+    await turn("third");
+    await turn("third");
+    const result = await state();
+    assert.equal(result.proposals.length, 0);
+    assert.equal(result.entries.length, 1);
+    assert.equal(result.entries[0].projectId, projectId);
+    assert.equal(result.entries[0].title, message);
+    assert.equal(result.entries[0].progressAfter, undefined);
+    const addStep = handlers.get("moonphase.milestone.upsert");
+    addStep({projectId, title:"整理相册", status:"planned"});
+    addStep({projectId, title:"照片预览", status:"done"});
+    assert.equal((await state()).projects.find(p => p.id === projectId).progress, 50);
+    track(false);
+    await turn("after-removal");
+    assert.equal((await state()).entries.length, result.entries.length + 1);
+    assert.deepEqual((await state()).pulses, result.pulses);
+  } finally {
+    cleanup();
+    if (oldHome === undefined) delete process.env.PASEO_HOME;
+    else process.env.PASEO_HOME = oldHome;
+    rmSync(dir, {recursive:true, force:true});
+  }
+});
+
+test("Scheduled discovery precedes scanning and recovers after a host error", async () => {
+  let attempts = 0;
+  const dir = mkdtempSync(join(tmpdir(), "moonphase-auto-retry-"));
+  const store = new MoonphaseStore(join(dir, "state.json"));
+  const scheduler = new MoonphaseScheduler({
+    store, getSettings: () => contracts.DEFAULT_MOON_SETTINGS,
+    async refreshProjects() {
+      if (++attempts === 1) throw new Error("offline test");
+      store.syncProjects([{name:"New", rootPath:dir, paseoProjectId:"new"}]);
+    },
+  });
+  try {
+    assert.equal((await scheduler.runOnce()).syncedProjects, 0);
+    assert.equal((await scheduler.runOnce()).syncedProjects, 0);
+    assert.equal(store.snapshot().projects.length, 1);
+    store.setTracking([{projectId:store.snapshot().projects[0].id, tracked:true}]);
+    assert.equal((await scheduler.runOnce()).syncedProjects, 1);
+  } finally {
+    scheduler.stop();
+    store.dispose();
+    rmSync(dir, {recursive:true, force:true});
   }
 });

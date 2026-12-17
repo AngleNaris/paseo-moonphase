@@ -14,7 +14,7 @@ import {
   upsertProjectAction,
 } from "./store-bridge.mjs";
 
-const SERVER_INFO = { name: "paseo-moonphase", version: "0.2.0" };
+const SERVER_INFO = { name: "paseo-moonphase", version: "0.3.0" };
 const storePath = resolveStorePath(process.env.MOONPHASE_STORE_PATH);
 
 const TOOLS = [
@@ -29,6 +29,7 @@ const TOOLS = [
         projectName: { type: "string" },
         rootPath: { type: "string" },
         includeAll: { type: "boolean" },
+        includeCandidates: { type: "boolean", description: "List available projects and tracking choices." },
       },
     },
   },
@@ -78,7 +79,7 @@ const TOOLS = [
   },
   {
     name: "moonphase_upsert_project",
-    description: "Create or update a tracked project in Moonphase.",
+    description: "Create or update a project. Set tracked explicitly to start or stop automatic tracking. New projects default to untracked.",
     inputSchema: {
       type: "object",
       required: ["name"],
@@ -94,6 +95,7 @@ const TOOLS = [
         progressMode: { type: "string", enum: ["manual", "milestones"] },
         targetDate: { type: "string" },
         rootPath: { type: "string" },
+        tracked: { type: "boolean", description: "Start or stop tracking without deleting history. Use projectId for existing projects." },
         archived: { type: "boolean" },
       },
     },

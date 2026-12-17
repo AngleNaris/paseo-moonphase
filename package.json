@@ -1,9 +1,13 @@
 {
   "name": "paseo-moonphase",
   "private": true,
-  "version": "0.2.0",
-  "description": "Long-horizon cross-project progress observatory for Paseo.",
+  "version": "0.3.0",
+  "description": "Track selected Paseo projects and browse their timelines and plans.",
   "license": "MIT",
+  "repository": {
+    "type": "git",
+    "url": "https://github.com/AngleNaris/paseo-moonphase.git"
+  },
   "bin": {
     "moonphase-cli": "bin/moonphase-cli.mjs",
     "moonphase-mcp": "bin/moonphase-mcp.mjs"
@@ -12,6 +16,7 @@
     "paseo-plugin.json",
     "OVERVIEW.md",
     "OVERVIEW.*.md",
+    "LICENSE",
     "index.client.tsx",
     "index.server.ts",
     "bin/",
