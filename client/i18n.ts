@@ -1,5 +1,11 @@
 import { defineTranslations } from "@getpaseo/plugin/client";
-import { MOON_PHASE_META, type MoonEntryKind, type MoonHorizon, type MoonPhase } from "../shared/moonphase";
+import {
+  MOON_PHASE_META,
+  type MoonEntryKind,
+  type MoonEntrySource,
+  type MoonHorizon,
+  type MoonPhase,
+} from "../shared/moonphase";
 
 export const moonphaseMessages = defineTranslations({
   resources: {
@@ -252,6 +258,27 @@ export function formatEntryKind(kind: MoonEntryKind, zh: boolean): string {
     decision: "Decision",
   };
   return (zh ? mapZh : mapEn)[kind];
+}
+
+export function formatEntrySource(source: MoonEntrySource, zh: boolean): string | null {
+  if (source === "manual") return null;
+  const zhMap: Record<Exclude<MoonEntrySource, "manual">, string> = {
+    agent: "AI 写入",
+    slash: "/moon",
+    git: "Git",
+    starcode: "Starcode",
+    turn: "会话捕获",
+    system: "系统",
+  };
+  const enMap: Record<Exclude<MoonEntrySource, "manual">, string> = {
+    agent: "AI",
+    slash: "/moon",
+    git: "Git",
+    starcode: "Starcode",
+    turn: "Session",
+    system: "System",
+  };
+  return (zh ? zhMap : enMap)[source];
 }
 
 export function formatHorizonLabel(horizon: MoonHorizon, zh: boolean): string {

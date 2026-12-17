@@ -51,7 +51,35 @@
 | 设置页 (`addSettingsScreen` + `defineSettings`) | `moonphase-settings` (`scope: "host"`) | 默认观察周期、久未推进天数阈值、自动同步 Paseo 项目、被动记录日活跃脉冲、工作区角标开关、智能体工具开关、备份/复盘导出 |
 | 生命周期钩子 (`addHook`) | `workspace.create.after`, `agent.turn.after`, `agent.open.before` | 被动汇总按日活跃脉冲（零 LLM 开销），按开关向非后台会话注入 `moonphase_get_progress` 与 `moonphase_log_progress` 工具 |
 
-## 4. 跨平台与边界约束
+## 4. AI 写入路径与自动化更新闭环（v0.2.0）
+
+为彻底避免“靠人手动填表导致长期荒废”，月相仪提供 **5 条 AI 写入路径 + 4 层自动更新与防错机制**：
+
+### 4.1 AI 写入路径
+
+1. **Paseo 原生插件工具（`agent.open.before` → `request.tools`）**：
+   - 自动注入所有非后台、支持 `tools` 的交互式会话（含**观星 Bot** 与各项目代理），并尊重 `request.capabilities.disabledTools`。
+   - 暴露 6 个幂等工具：`moonphase_get_progress`、`moonphase_log_progress`、`moonphase_upsert_milestone`、`moonphase_upsert_project`、`moonphase_sync_signals`、`moonphase_review_proposal`。
+   - 全部写工具支持 `projectId` / `paseoProjectId` / `projectName` / `rootPath` 显式寻址（解决观星 Bot 位于独立工作区、需要跨项目写入的问题），并支持 `dedupeKey` 幂等去重与 `evidence` 来源留痕。
+2. **标准 stdio MCP Server（`bin/moonphase-mcp.mjs`）**：
+   - 零外部依赖，支持标准 NDJSON 与 `Content-Length` 两种 JSON-RPC 2.0 帧格式，暴露与原生插件完全一致的 6 个工具。
+   - 一方面作为 Paseo `agent.open.before` 当 `capabilities.tools === false && capabilities.mcpServers === true` 时的自动回退通道；另一方面可被任何外部 MCP 客户端（Antigravity、Claude Code、Codex、Cursor 等）直接挂载写入同一本地账本。
+3. **独立零依赖 CLI（`bin/moonphase-cli.mjs`）**：
+   - 供脚本、Git `post-commit` 钩子或仅有终端权限的代理调用（`get` / `log` / `milestone` / `project` / `sync` / `proposal`，支持 `--dedupe-key` 与 `--json`）。
+   - `MoonphaseStore` 读写前自动比对文件 `mtimeMs:size` 并监听目录变化，守护进程、外部 MCP 与 CLI 共享同一原子落盘文件而互不覆盖，写入即时同步到 Paseo 界面。
+4. **工作区斜杠命令 `/moon`**：
+   - 零模型消耗支持 `/moon <进展摘要> [NN%] [#里程碑|#阻碍|#决策]`、`/moon ms <里程碑名称>`、`/moon sync`。
+5. **回合完工自动提取（`agent.turn.after`）**：
+   - 针对未主动调用月相仪工具的会话，默认以 `propose` 模式识别显式标记 `[[moonphase: ...]]` 或实质性完工摘要并送入「待确认进展箱」；也可切换为 `auto` 自动直写或 `off` 关闭。
+
+### 4.2 进度有效更新与防错保障
+
+- **Git 真实信号扫描（`server/git-scanner.ts`）**：零模型消耗扫描项目近 180 天提交与版本标签（`v*`/`release*`），汇总为按日提交脉冲、版本里程碑与按日高信号摘要，更新 `lastProgressAt`（防止活跃仓库被误判为「久未推进」），通过 `git:tag:*` 与 `git:day:*` 严格幂等去重。
+- **Starcode 账本只读同步（`server/starcode-scanner.ts`）**：若项目存在 `.starcode/local/project-progress/cache.json`，只读映射任务为里程碑（`externalRef: "starcode:task:<id>"`）并同步决策与演进记录，绝不改写原 `.starcode/` 文件。
+- **定时巡检与温和提醒（`server/scheduler.ts`）**：按可配置周期（默认 30 分钟）后台增量同步 Git / Starcode 信号；可选开启「久未推进通知提醒」（默认关闭，同项目 7 天冷却期，避免打扰）。
+- **防重复与人工可纠错**：所有自动写入携带来源标签（`AI 写入` / `Git` / `Starcode` / `会话捕获` / `/moon`）与 `dedupeKey`；时间线任意条目支持一键「修正记录」或删除；提议箱支持「采纳」「修改后采纳」与「忽略」（忽略后记录 `dismissedDedupeKeys`，永不反复弹出）。
+
+## 5. 跨平台与边界约束
 
 - `index.client.tsx` 与 `client/` 严格仅使用 React Native 原语（`View`, `Text`, `Pressable`, `TextInput`, `ScrollView`）与 `@getpaseo/plugin/client(/ui)`，禁止 HTML 标签、`className`、`onClick` 与 `node:*` / `server/` 引用；任何 Web 专属辅助（如文件下载/焦点防框）隔离在 `client/web.ts` 并以 `Platform.OS === "web"` 门控。
 - `index.server.ts` 与 `server/` 禁止引用 `client/`、`react`、`react-native`，且通过 `PluginHandlerContext["paseo"]` 推导 `PaseoApi` 类型，避免直接依赖 `@getpaseo/client`。

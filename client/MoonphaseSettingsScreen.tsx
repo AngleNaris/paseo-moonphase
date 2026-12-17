@@ -23,6 +23,7 @@ import {
   exportBackupRpc,
   moonphaseSettings,
   type MoonSettings,
+  type MoonTurnCaptureMode,
 } from "../shared/contracts";
 import { toDateKey, type MoonHorizon } from "../shared/moonphase";
 import { formatHorizonLabel, isZhLocale, moonphaseMessages } from "./i18n";
@@ -43,7 +44,20 @@ export function MoonphaseSettingsScreen({ theme, host, layout }: PluginSurfacePr
   const smFont = theme.fontSize?.sm ?? 12;
 
   if (settings.status === "loading") {
-    return (
+    const turnCaptureOptions: readonly { label: string; value: MoonTurnCaptureMode }[] = [
+    { value: "propose", label: zh ? "生成待确认提议（推荐）" : "Create pending proposals (Recommended)" },
+    { value: "auto", label: zh ? "自动直接记入时间线" : "Auto-log directly to timeline" },
+    { value: "off", label: zh ? "关闭（仅记录活跃脉冲）" : "Off (activity pulses only)" },
+  ];
+
+  const syncIntervalOptions: readonly { label: string; value: string }[] = [
+    { value: "15", label: zh ? "每 15 分钟" : "Every 15 min" },
+    { value: "30", label: zh ? "每 30 分钟" : "Every 30 min" },
+    { value: "60", label: zh ? "每 60 分钟" : "Every 60 min" },
+    { value: "0", label: zh ? "仅手动同步" : "Manual only" },
+  ];
+
+  return (
       <View style={{ flex: 1, backgroundColor: c.surface0 }}>
         <Loading />
       </View>
@@ -51,7 +65,20 @@ export function MoonphaseSettingsScreen({ theme, host, layout }: PluginSurfacePr
   }
 
   if (settings.status === "error" || settings.status === "invalid") {
-    return (
+    const turnCaptureOptions: readonly { label: string; value: MoonTurnCaptureMode }[] = [
+    { value: "propose", label: zh ? "生成待确认提议（推荐）" : "Create pending proposals (Recommended)" },
+    { value: "auto", label: zh ? "自动直接记入时间线" : "Auto-log directly to timeline" },
+    { value: "off", label: zh ? "关闭（仅记录活跃脉冲）" : "Off (activity pulses only)" },
+  ];
+
+  const syncIntervalOptions: readonly { label: string; value: string }[] = [
+    { value: "15", label: zh ? "每 15 分钟" : "Every 15 min" },
+    { value: "30", label: zh ? "每 30 分钟" : "Every 30 min" },
+    { value: "60", label: zh ? "每 60 分钟" : "Every 60 min" },
+    { value: "0", label: zh ? "仅手动同步" : "Manual only" },
+  ];
+
+  return (
       <View style={{ flex: 1, padding: 20, backgroundColor: c.surface0, gap: 10 }}>
         <Text style={{ color: c.statusDanger, fontSize: smFont }}>{settings.error}</Text>
       </View>
@@ -101,6 +128,19 @@ export function MoonphaseSettingsScreen({ theme, host, layout }: PluginSurfacePr
     { value: "90d", label: formatHorizonLabel("90d", zh) },
     { value: "180d", label: formatHorizonLabel("180d", zh) },
     { value: "all", label: formatHorizonLabel("all", zh) },
+  ];
+
+  const turnCaptureOptions: readonly { label: string; value: MoonTurnCaptureMode }[] = [
+    { value: "propose", label: zh ? "生成待确认提议（推荐）" : "Create pending proposals (Recommended)" },
+    { value: "auto", label: zh ? "自动直接记入时间线" : "Auto-log directly to timeline" },
+    { value: "off", label: zh ? "关闭（仅记录活跃脉冲）" : "Off (activity pulses only)" },
+  ];
+
+  const syncIntervalOptions: readonly { label: string; value: string }[] = [
+    { value: "15", label: zh ? "每 15 分钟" : "Every 15 min" },
+    { value: "30", label: zh ? "每 30 分钟" : "Every 30 min" },
+    { value: "60", label: zh ? "每 60 分钟" : "Every 60 min" },
+    { value: "0", label: zh ? "仅手动同步" : "Manual only" },
   ];
 
   return (
@@ -196,12 +236,78 @@ export function MoonphaseSettingsScreen({ theme, host, layout }: PluginSurfacePr
               label={zh ? "向智能体开放进度读写工具" : "Agent progress tools"}
               hint={
                 zh
-                  ? "允许交互式智能体读取当前项目长期进度或代为记录阶段进展。"
-                  : "Expose moonphase_get_progress and moonphase_log_progress to interactive agents."
+                  ? "允许交互式智能体与观星 Bot 读写月相、里程碑与进展（无原生工具时自动回退至 MCP）。"
+                  : "Expose 6 Moonphase tools to interactive agents and Stargaze Bot (with stdio MCP fallback)."
               }
               value={values.enableAgentTools}
               disabled={settings.saving}
               onValueChange={(next) => void savePatch({ enableAgentTools: next })}
+            />
+          </SettingsCard>
+        </SettingsSection>
+
+        <SettingsSection title={zh ? "自动更新与防遗漏闭环" : "Automated Signal Capture"}>
+          <SettingsCard>
+            <SettingsSelect
+              label={zh ? "AI 回合完成捕获策略" : "Completed turn capture"}
+              hint={
+                zh
+                  ? "当智能体未主动调用月相仪工具时，自动从完工回复提取进展提议或直接入账。"
+                  : "Extract progress proposals or direct entries when an agent finishes a turn without calling Moonphase tools."
+              }
+              value={values.turnCaptureMode}
+              options={turnCaptureOptions}
+              disabled={settings.saving}
+              onValueChange={(next) => void savePatch({ turnCaptureMode: next })}
+            />
+
+            <SettingsSwitch
+              label={zh ? "自动同步 Git 提交与版本标签" : "Auto-sync Git commits & tags"}
+              hint={
+                zh
+                  ? "零模型消耗扫描本地 Git 提交节律与版本里程碑标签，按提交日自动去重。"
+                  : "Scan local Git commits and release tags with zero LLM cost and automatic deduplication."
+              }
+              value={values.autoSyncGit}
+              disabled={settings.saving}
+              onValueChange={(next) => void savePatch({ autoSyncGit: next })}
+            />
+
+            <SettingsSwitch
+              label={zh ? "只读同步 Starcode 项目任务账本" : "Read-only Starcode ledger sync"}
+              hint={
+                zh
+                  ? "自动读取项目内 .starcode 进度缓存中的任务与决策，映射为月相仪里程碑（绝不改写原账本）。"
+                  : "Read .starcode local progress cache into milestones and decisions without modifying Starcode files."
+              }
+              value={values.autoSyncStarcode}
+              disabled={settings.saving}
+              onValueChange={(next) => void savePatch({ autoSyncStarcode: next })}
+            />
+
+            <SettingsSelect
+              label={zh ? "定时信号同步周期" : "Scheduled signal sync"}
+              hint={
+                zh
+                  ? "后台定期增量扫描 Git 与 Starcode 真实进度变化。"
+                  : "Periodic background scan of Git and Starcode project signals."
+              }
+              value={String(values.signalSyncIntervalMinutes)}
+              options={syncIntervalOptions}
+              disabled={settings.saving}
+              onValueChange={(next) => void savePatch({ signalSyncIntervalMinutes: Number(next) })}
+            />
+
+            <SettingsSwitch
+              label={zh ? "久未推进桌面通知提醒" : "Quiet project reminders"}
+              hint={
+                zh
+                  ? "活跃项目超过提醒天数未更新时发送温和通知（同项目每 7 天最多提醒一次）。"
+                  : "Send gentle Paseo notifications for quiet projects (at most once every 7 days per project)."
+              }
+              value={values.enableStagnantReminders}
+              disabled={settings.saving}
+              onValueChange={(next) => void savePatch({ enableStagnantReminders: next })}
             />
           </SettingsCard>
         </SettingsSection>

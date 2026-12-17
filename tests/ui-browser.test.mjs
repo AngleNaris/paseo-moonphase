@@ -124,7 +124,18 @@ function seedSyntheticStore(filePath) {
     detail: "通过无 node_modules 编译门禁、双色主题与窄屏布局验证。",
     progressAfter: 78,
     phaseAfter: "waxing_gibbous",
+    source: "agent",
     occurredAt: "2026-12-16T15:00:00.000Z",
+  });
+  store.proposeProgress({
+    projectId: pMoon.id,
+    kind: "milestone",
+    title: "完成 6 项 AI 读写工具、stdio MCP 与 Git/Starcode 自动同步闭环",
+    suggestedProgress: 84,
+    source: "turn",
+    dedupeKey: "turn:demo-agent:1",
+    evidence: "来自会话「月相仪迭代」完工摘要",
+    occurredAt: "2026-12-17T09:15:00.000Z",
   });
   store.upsertMilestone({ projectId: pMoon.id, title: "本地原子持久化与导入导出", status: "done", targetDate: "2026-10-01", logOnComplete: false });
   store.upsertMilestone({ projectId: pMoon.id, title: "跨项目趋势图与月度时间线", status: "done", targetDate: "2026-11-15", logOnComplete: false });
@@ -163,11 +174,22 @@ function seedSyntheticStore(filePath) {
     title: "确认采用分轨时间戳索引，完成核心预览联调",
     progressAfter: 52,
     phaseAfter: "first_quarter",
+    source: "starcode",
     occurredAt: "2026-12-14T10:00:00.000Z",
   });
   store.upsertMilestone({ projectId: pStage.id, title: "分镜数据结构定稿", status: "done", logOnComplete: false });
   store.upsertMilestone({ projectId: pStage.id, title: "音画定频同步器", status: "in_progress", targetDate: "2026-12-30", logOnComplete: false });
   store.upsertMilestone({ projectId: pStage.id, title: "批量导出与审片回执", status: "planned", targetDate: "2027-02-10", logOnComplete: false });
+  store.proposeProgress({
+    projectId: pStage.id,
+    kind: "checkpoint",
+    title: "完成分轨时间戳定频同步器基准验证（漂移 < 4ms）",
+    suggestedProgress: 60,
+    source: "turn",
+    dedupeKey: "turn:demo-agent:2",
+    evidence: "来自会话「分镜同步排查」完工摘要",
+    occurredAt: "2026-12-17T08:40:00.000Z",
+  });
 
   // 3. Shipped full-moon project
   const { project: pTheme } = store.upsertProject({
@@ -190,6 +212,7 @@ function seedSyntheticStore(filePath) {
     title: "v0.3 正式收口交付并完成全端回归",
     progressAfter: 100,
     phaseAfter: "full_moon",
+    source: "git",
     occurredAt: "2026-11-28T10:00:00.000Z",
   });
   store.upsertMilestone({ projectId: pTheme.id, title: "深浅色双主题交付", status: "done", logOnComplete: false });
@@ -429,21 +452,39 @@ async function openMountedPage(t, { store, mode = "screen", themeName = "dark", 
       case "moonphase.state.get":
         return store.snapshot();
       case "moonphase.projects.sync":
-        return store.syncProjects([
-          {
-            paseoProjectId: "proj-new-synced",
-            name: "已同步示例项目",
-            rootPath: "C:\\_MY_WORK\\synced-demo",
-          },
-        ]);
+        return {
+          ...store.syncProjects([
+            {
+              paseoProjectId: "proj-new-synced",
+              name: "已同步示例项目",
+              rootPath: "C:\\_MY_WORK\\synced-demo",
+            },
+          ]),
+          gitEntriesAdded: 0,
+          gitCommitsIndexed: 0,
+          starcodeMilestonesSynced: 0,
+        };
+      case "moonphase.signals.sync":
+        return {
+          projectsScanned: 0,
+          gitCommitsIndexed: 0,
+          gitEntriesAdded: 0,
+          starcodeMilestonesSynced: 0,
+          starcodeEntriesAdded: 0,
+          state: store.snapshot(),
+        };
       case "moonphase.project.upsert":
         return store.upsertProject(input);
       case "moonphase.project.delete":
         return store.deleteProject(input.projectId);
       case "moonphase.progress.log":
         return store.logProgress(input);
+      case "moonphase.progress.update":
+        return store.updateProgressEntry(input);
       case "moonphase.progress.delete":
         return store.deleteProgressEntry(input.entryId);
+      case "moonphase.proposal.review":
+        return store.reviewProposal(input);
       case "moonphase.milestone.upsert":
         return store.upsertMilestone(input);
       case "moonphase.milestone.delete":
@@ -480,6 +521,11 @@ async function openMountedPage(t, { store, mode = "screen", themeName = "dark", 
         stagnantDays: 14,
         autoSyncProjects: false,
         autoTrackActivity: true,
+        autoSyncGit: true,
+        autoSyncStarcode: true,
+        turnCaptureMode: "propose",
+        signalSyncIntervalMinutes: 30,
+        enableStagnantReminders: false,
         showRowBadge: true,
         enableAgentTools: true,
       },
@@ -553,6 +599,10 @@ test("Overview, Timeline, Project Detail, Modals, Workspace Panel, Settings & Em
   assert.equal(Math.round(beforeBox.width), Math.round(afterBox.width), "Hover must cause 0px width shift");
   await page.mouse.move(10, 10);
   await page.waitForTimeout(60);
+
+  // Verify Pending Proposals section is visible on Overview and supports edit-accept + dismiss
+  await page.waitForSelector('[data-testid="moonphase-proposals-section"]');
+  assert.equal(await page.locator('[data-testid^="proposal-row-"]').count(), 2);
 
   if (shotsDir) {
     await page.screenshot({ path: join(shotsDir, "01-overview-dark-1440.png"), animations: "disabled" });
@@ -688,13 +738,50 @@ test("Overview, Timeline, Project Detail, Modals, Workspace Panel, Settings & Em
     await emptyPage.screenshot({ path: join(shotsDir, "08-empty-state-dark-1200.png"), animations: "disabled" });
   }
 
-  // 7. Settings Screen render check
+  // 7. Settings Screen render check + screenshot
   const settingsPage = await openMountedPage(t, {
     store,
     mode: "settings",
     themeName: "dark",
-    viewport: { width: 960, height: 760 },
+    viewport: { width: 960, height: 1120 },
   });
   await settingsPage.waitForSelector('[data-testid="moonphase-settings-screen"]');
   await assertZeroOverflowAndNoOutline(settingsPage);
+  if (shotsDir) {
+    await settingsPage.screenshot({ path: join(shotsDir, "09-settings-dark-960.png"), animations: "disabled" });
+  }
+
+  // 8. Exercise Proposal Edit-Accept & Entry Correction end-to-end
+  const reviewPage = await openMountedPage(t, {
+    store,
+    mode: "screen",
+    themeName: "dark",
+    viewport: { width: 1200, height: 800 },
+  });
+  await reviewPage.waitForSelector('[data-testid="moonphase-proposals-section"]');
+  const firstPropId = store.snapshot().proposals.find((p) => p.status === "pending")?.id;
+  assert.ok(firstPropId);
+  await reviewPage.click(`[data-testid="proposal-edit-${firstPropId}"]`);
+  await reviewPage.waitForSelector('[data-testid="moonphase-edit-entry-modal"]');
+  await reviewPage.fill('[data-testid="edit-entry-progress-input"]', "90");
+  await reviewPage.click('[data-testid="edit-entry-submit"]');
+  await reviewPage.waitForTimeout(80);
+  const acceptedProp = store.snapshot().proposals.find((p) => p.id === firstPropId);
+  assert.equal(acceptedProp?.status, "accepted");
+  const acceptedEntry = store.snapshot().entries.find((e) => e.title === acceptedProp.title);
+  assert.ok(acceptedEntry);
+
+  // Also test correcting the newly accepted timeline entry via EditEntryModal
+  await reviewPage.click('[data-testid="moonphase-tab-timeline"]');
+  await reviewPage.waitForSelector('[data-testid="moonphase-timeline"]');
+  await reviewPage.hover(`[data-testid="timeline-entry-${acceptedEntry.id}"]`);
+  await reviewPage.click(`[data-testid="edit-entry-${acceptedEntry.id}"]`);
+  await reviewPage.waitForSelector('[data-testid="moonphase-edit-entry-modal"]');
+  await reviewPage.fill('[data-testid="edit-entry-title-input"]', "已通过界面修正的 AI 进展记录");
+  await reviewPage.click('[data-testid="edit-entry-submit"]');
+  await reviewPage.waitForTimeout(80);
+  assert.equal(
+    store.snapshot().entries.find((e) => e.id === acceptedEntry.id)?.title,
+    "已通过界面修正的 AI 进展记录",
+  );
 });

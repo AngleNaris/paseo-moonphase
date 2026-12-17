@@ -14,7 +14,7 @@ import {
   type MoonMilestoneStatus,
 } from "../shared/moonphase";
 import { MOONPHASE_SVG_ICON, PHASE_SVG_ICONS } from "./icons";
-import { formatPhaseLabel, isZhLocale, moonphaseMessages } from "./i18n";
+import { formatEntrySource, formatPhaseLabel, isZhLocale, moonphaseMessages } from "./i18n";
 import { useMoonphaseMutations, useMoonphaseState } from "./store";
 import { isDarkColor, NO_OUTLINE_WEB, WEB_CURSOR_POINTER, withAlpha } from "./web";
 
@@ -93,6 +93,13 @@ export function MoonphaseWorkspacePanel({
         .slice()
         .sort((a, b) => b.occurredAt.localeCompare(a.occurredAt))
         .slice(0, 6)
+    : [];
+  const projectProposals = matchedProject
+    ? (state?.proposals ?? [])
+        .filter((p) => p.projectId === matchedProject.id && p.status === "pending")
+        .slice()
+        .sort((a, b) => b.occurredAt.localeCompare(a.occurredAt))
+        .slice(0, 3)
     : [];
 
   const handleTrackCurrent = async () => {
@@ -282,6 +289,83 @@ export function MoonphaseWorkspacePanel({
               </Text>
             </View>
 
+            {/* Project Pending Proposals */}
+            {projectProposals.length > 0 ? (
+              <View
+                style={{
+                  backgroundColor: c.surface1,
+                  borderWidth: 1,
+                  borderColor: withAlpha(c.accent, dark ? 0.5 : 0.4),
+                  borderRadius: 6,
+                  padding: 10,
+                  gap: 8,
+                }}
+              >
+                <Text style={{ color: c.foreground, fontSize: smFont, fontWeight: "600" }}>
+                  {zh ? `待确认进展（${projectProposals.length}）` : `Pending (${projectProposals.length})`}
+                </Text>
+                {projectProposals.map((prop) => (
+                  <View key={prop.id} style={{ gap: 6, paddingTop: 4, borderTopWidth: 1, borderTopColor: c.border }}>
+                    <Text numberOfLines={2} style={{ color: c.foreground, fontSize: smFont }}>
+                      {prop.title}
+                    </Text>
+                    <View style={{ flexDirection: "row", gap: 6 }}>
+                      <Pressable
+                        accessibilityRole="button"
+                        onPress={() =>
+                          void mutations.reviewProposal.mutateAsync({
+                            proposalId: prop.id,
+                            action: "accept",
+                          })
+                        }
+                        style={[
+                          {
+                            flex: 1,
+                            paddingVertical: 5,
+                            borderRadius: 4,
+                            backgroundColor: c.accent,
+                            alignItems: "center",
+                          },
+                          NO_OUTLINE_WEB,
+                          WEB_CURSOR_POINTER,
+                        ]}
+                      >
+                        <Text style={{ color: c.accentForeground, fontSize: 11, fontWeight: "600" }}>
+                          {zh ? "采纳" : "Accept"}
+                        </Text>
+                      </Pressable>
+                      <Pressable
+                        accessibilityRole="button"
+                        onPress={() =>
+                          void mutations.reviewProposal.mutateAsync({
+                            proposalId: prop.id,
+                            action: "dismiss",
+                          })
+                        }
+                        style={[
+                          {
+                            flex: 1,
+                            paddingVertical: 5,
+                            borderRadius: 4,
+                            borderWidth: 1,
+                            borderColor: c.border,
+                            backgroundColor: c.surface0,
+                            alignItems: "center",
+                          },
+                          NO_OUTLINE_WEB,
+                          WEB_CURSOR_POINTER,
+                        ]}
+                      >
+                        <Text style={{ color: c.foregroundMuted, fontSize: 11 }}>
+                          {zh ? "忽略" : "Dismiss"}
+                        </Text>
+                      </Pressable>
+                    </View>
+                  </View>
+                ))}
+              </View>
+            ) : null}
+
             {/* Quick Check-in */}
             <View
               style={{
@@ -442,34 +526,38 @@ export function MoonphaseWorkspacePanel({
                   {zh ? "尚无进展记录。" : "No entries yet."}
                 </Text>
               ) : (
-                projectEntries.map((entry) => (
-                  <View
-                    key={entry.id}
-                    style={{
-                      paddingHorizontal: 10,
-                      paddingVertical: 7,
-                      borderRadius: 4,
-                      borderWidth: 1,
-                      borderColor: c.border,
-                      backgroundColor: withAlpha(c.surface1, dark ? 0.9 : 1),
-                      gap: 2,
-                    }}
-                  >
-                    <View style={{ flexDirection: "row", justifyContent: "space-between", gap: 6 }}>
-                      <Text style={{ color: c.foregroundMuted, fontSize: 11 }}>
-                        {toDateKey(entry.occurredAt)}
-                      </Text>
-                      {entry.progressAfter !== undefined ? (
-                        <Text style={{ color: c.accent, fontSize: 11, fontWeight: "600" }}>
-                          {entry.progressAfter}%
+                projectEntries.map((entry) => {
+                  const srcLabel = formatEntrySource(entry.source, zh);
+                  return (
+                    <View
+                      key={entry.id}
+                      style={{
+                        paddingHorizontal: 10,
+                        paddingVertical: 7,
+                        borderRadius: 4,
+                        borderWidth: 1,
+                        borderColor: c.border,
+                        backgroundColor: withAlpha(c.surface1, dark ? 0.9 : 1),
+                        gap: 2,
+                      }}
+                    >
+                      <View style={{ flexDirection: "row", justifyContent: "space-between", gap: 6 }}>
+                        <Text style={{ color: c.foregroundMuted, fontSize: 11 }}>
+                          {toDateKey(entry.occurredAt)}
+                          {srcLabel ? ` · ${srcLabel}` : ""}
                         </Text>
-                      ) : null}
+                        {entry.progressAfter !== undefined ? (
+                          <Text style={{ color: c.accent, fontSize: 11, fontWeight: "600" }}>
+                            {entry.progressAfter}%
+                          </Text>
+                        ) : null}
+                      </View>
+                      <Text numberOfLines={2} style={{ color: c.foreground, fontSize: smFont }}>
+                        {entry.title}
+                      </Text>
                     </View>
-                    <Text numberOfLines={2} style={{ color: c.foreground, fontSize: smFont }}>
-                      {entry.title}
-                    </Text>
-                  </View>
-                ))
+                  );
+                })
               )}
             </View>
           </>

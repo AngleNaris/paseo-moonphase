@@ -302,23 +302,25 @@ const LUCIDE_PATHS = {
 };
 
 export function Icon({ name, icon, size = 16, color = "currentColor" }) {
-  if (icon && typeof icon === "object" && typeof icon.svg === "string") {
-    return React.createElement("span", {
-      style: {
-        display: "inline-flex",
-        width: size + "px",
-        height: size + "px",
-        color,
-        alignItems: "center",
-        justifyContent: "center",
-        flexShrink: 0,
-      },
-      dangerouslySetInnerHTML: {
+  const html = React.useMemo(() => {
+    if (icon && typeof icon === "object" && typeof icon.svg === "string") {
+      return {
         __html: icon.svg.replace("<svg ", '<svg width="' + size + '" height="' + size + '" '),
-      },
-    });
-  }
-  const inner = LUCIDE_PATHS[name] ?? LUCIDE_PATHS.Circle;
+      };
+    }
+    const inner = LUCIDE_PATHS[name] ?? LUCIDE_PATHS.Circle;
+    return {
+      __html:
+        '<svg xmlns="http://www.w3.org/2000/svg" width="' +
+        size +
+        '" height="' +
+        size +
+        '" viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="1.8" stroke-linecap="round" stroke-linejoin="round">' +
+        inner +
+        "</svg>",
+    };
+  }, [name, icon?.svg, size]);
+
   return React.createElement("span", {
     style: {
       display: "inline-flex",
@@ -328,17 +330,9 @@ export function Icon({ name, icon, size = 16, color = "currentColor" }) {
       alignItems: "center",
       justifyContent: "center",
       flexShrink: 0,
+      pointerEvents: "none",
     },
-    dangerouslySetInnerHTML: {
-      __html:
-        '<svg xmlns="http://www.w3.org/2000/svg" width="' +
-        size +
-        '" height="' +
-        size +
-        '" viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="1.8" stroke-linecap="round" stroke-linejoin="round">' +
-        inner +
-        "</svg>",
-    },
+    dangerouslySetInnerHTML: html,
   });
 }
 

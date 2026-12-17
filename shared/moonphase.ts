@@ -24,8 +24,22 @@ export const MOON_ENTRY_KINDS = [
 ] as const;
 export type MoonEntryKind = (typeof MOON_ENTRY_KINDS)[number];
 
-export const MOON_ENTRY_SOURCES = ["manual", "slash", "agent", "system"] as const;
+export const MOON_ENTRY_SOURCES = [
+  "manual",
+  "slash",
+  "agent",
+  "git",
+  "starcode",
+  "turn",
+  "system",
+] as const;
 export type MoonEntrySource = (typeof MOON_ENTRY_SOURCES)[number];
+
+export const MOON_PROPOSAL_STATUSES = ["pending", "accepted", "dismissed"] as const;
+export type MoonProposalStatus = (typeof MOON_PROPOSAL_STATUSES)[number];
+
+export const MOON_TURN_CAPTURE_MODES = ["off", "propose", "auto"] as const;
+export type MoonTurnCaptureMode = (typeof MOON_TURN_CAPTURE_MODES)[number];
 
 export const MOON_HORIZONS = ["30d", "90d", "180d", "all"] as const;
 export type MoonHorizon = (typeof MOON_HORIZONS)[number];
@@ -285,6 +299,7 @@ export interface HeatmapPulseLike {
   readonly date: string;
   readonly turns: number;
   readonly workspacesCreated: number;
+  readonly commits?: number;
 }
 
 export interface ActivityBucket {
@@ -446,7 +461,7 @@ export function computeActivityHeatmap(
   for (const p of filteredPulses) {
     const bucket = findBucket(p.date);
     if (!bucket) continue;
-    bucket.pulses += Math.max(0, p.turns + p.workspacesCreated);
+    bucket.pulses += Math.max(0, p.turns + p.workspacesCreated + (p.commits ?? 0));
   }
 
   const scored = buckets.map((b) => ({

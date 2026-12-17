@@ -7,7 +7,13 @@ import { MoonphaseSettingsScreen } from "./client/MoonphaseSettingsScreen";
 import { MoonphaseSidebarItem } from "./client/MoonphaseSidebarItem";
 import { MoonphaseWorkspacePanel } from "./client/MoonphaseWorkspacePanel";
 import { publishMoonphaseEvent } from "./client/store";
-import { logProgressRpc, moonphaseEventsSubscription } from "./shared/contracts";
+import {
+  logProgressRpc,
+  moonphaseEventsSubscription,
+  syncProjectSignalsRpc,
+  upsertMilestoneRpc,
+  upsertProjectRpc,
+} from "./shared/contracts";
 import { parseSlashMoonInput } from "./shared/moonphase";
 
 export default function contribute(client: PluginClientContext) {
@@ -136,7 +142,30 @@ export default function contribute(client: PluginClientContext) {
     argumentHint: moonphaseMessages.message("plugin.slashHint"),
     context: "workspace",
     async onSubmit({ args, workspace, rpc, openScreen }) {
-      const parsed = parseSlashMoonInput(args);
+      const trimmed = args.trim();
+      if (!trimmed) {
+        openScreen({ screenId: "moonphase" });
+        return;
+      }
+      if (/^sync$/i.test(trimmed)) {
+        await rpc(syncProjectSignalsRpc, { includeGit: true, includeStarcode: true });
+        return;
+      }
+      const msMatch = /^(?:ms|milestone|里程碑)\s+(.+)$/i.exec(trimmed);
+      if (msMatch?.[1]) {
+        const up = await rpc(upsertProjectRpc, {
+          name: workspace.projectDisplayName || workspace.name,
+          paseoProjectId: workspace.projectId,
+          rootPath: workspace.projectRootPath || workspace.directory,
+        });
+        await rpc(upsertMilestoneRpc, {
+          projectId: up.project.id,
+          title: msMatch[1].trim(),
+          status: "planned",
+        });
+        return;
+      }
+      const parsed = parseSlashMoonInput(trimmed);
       if (!parsed.title) {
         openScreen({ screenId: "moonphase" });
         return;

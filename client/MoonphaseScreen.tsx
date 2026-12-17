@@ -18,6 +18,7 @@ import type {
   MoonMilestoneStatus,
   MoonProgressEntry,
   MoonProject,
+  MoonProposal,
 } from "../shared/contracts";
 import {
   HORIZON_DAYS,
@@ -36,9 +37,17 @@ import {
 } from "../shared/moonphase";
 import { ActivityRhythmChart, ProgressTrajectoryChart } from "./charts";
 import { MOONPHASE_SVG_ICON, PHASE_SVG_ICONS } from "./icons";
-import { formatEntryKind, formatHorizonLabel, formatPhaseLabel, isZhLocale, moonphaseMessages } from "./i18n";
+import {
+  formatEntryKind,
+  formatEntrySource,
+  formatHorizonLabel,
+  formatPhaseLabel,
+  isZhLocale,
+  moonphaseMessages,
+} from "./i18n";
 import {
   BackupModal,
+  EditEntryModal,
   LogProgressModal,
   OverflowMenuModal,
   ProjectEditorModal,
@@ -438,6 +447,7 @@ interface TimelineEntryRowProps {
   readonly compact: boolean;
   readonly zh: boolean;
   readonly onSelectProject?: () => void;
+  readonly onEdit: () => void;
   readonly onDelete: () => void;
 }
 
@@ -449,6 +459,7 @@ function TimelineEntryRow({
   compact,
   zh,
   onSelectProject,
+  onEdit,
   onDelete,
 }: TimelineEntryRowProps) {
   const c = theme.colors;
@@ -457,6 +468,7 @@ function TimelineEntryRow({
   const [focused, setFocused] = useState(false);
   const showAction = compact || hovered || focused;
   const tone = entryKindTone(entry.kind, c);
+  const sourceBadge = formatEntrySource(entry.source, zh);
   const smFont = theme.fontSize?.sm ?? 12;
   const baseFont = theme.fontSize?.base ?? 14;
 
@@ -496,6 +508,22 @@ function TimelineEntryRow({
               {formatEntryKind(entry.kind, zh)}
             </Text>
           </View>
+          {sourceBadge ? (
+            <View
+              style={{
+                paddingHorizontal: 5,
+                paddingVertical: 1,
+                borderRadius: 3,
+                borderWidth: 1,
+                borderColor: c.border,
+                backgroundColor: c.surface0,
+              }}
+            >
+              <Text style={{ color: c.foregroundMuted, fontSize: 10 }}>
+                {sourceBadge}
+              </Text>
+            </View>
+          ) : null}
           {showProjectChip && onSelectProject ? (
             <Pressable
               accessibilityRole="button"
@@ -545,15 +573,41 @@ function TimelineEntryRow({
 
       <View
         style={{
-          width: 28,
+          width: 58,
           height: 28,
+          flexDirection: "row",
           alignItems: "center",
-          justifyContent: "center",
+          justifyContent: "flex-end",
+          gap: 4,
           flexShrink: 0,
           opacity: showAction ? 1 : 0,
         }}
         pointerEvents={showAction ? "auto" : "none"}
       >
+        <Pressable
+          testID={`edit-entry-${entry.id}`}
+          accessibilityRole="button"
+          accessibilityLabel={zh ? "修正记录" : "Edit entry"}
+          onFocus={() => setFocused(true)}
+          onBlur={() => setFocused(false)}
+          onPress={onEdit}
+          style={[
+            {
+              width: 26,
+              height: 26,
+              borderRadius: 4,
+              alignItems: "center",
+              justifyContent: "center",
+              borderWidth: 1,
+              borderColor: c.border,
+              backgroundColor: c.surface0,
+            },
+            NO_OUTLINE_WEB,
+            WEB_CURSOR_POINTER,
+          ]}
+        >
+          <Icon name="Pencil" size={12} color={c.foregroundMuted} />
+        </Pressable>
         <Pressable
           testID={`delete-entry-${entry.id}`}
           accessibilityRole="button"
@@ -578,6 +632,183 @@ function TimelineEntryRow({
         >
           <Icon name="Trash2" size={13} color={c.foregroundMuted} />
         </Pressable>
+      </View>
+    </View>
+  );
+}
+
+function PendingProposalsSection({
+  proposals,
+  projectNameById,
+  theme,
+  compact,
+  zh,
+  busy,
+  onAccept,
+  onEditAccept,
+  onDismiss,
+}: {
+  readonly proposals: readonly MoonProposal[];
+  readonly projectNameById: ReadonlyMap<string, string>;
+  readonly theme: PluginScreenProps["theme"];
+  readonly compact: boolean;
+  readonly zh: boolean;
+  readonly busy: boolean;
+  readonly onAccept: (proposal: MoonProposal) => void;
+  readonly onEditAccept: (proposal: MoonProposal) => void;
+  readonly onDismiss: (proposal: MoonProposal) => void;
+}) {
+  if (proposals.length === 0) return null;
+  const c = theme.colors;
+  const dark = isDarkColor(c.surface0);
+  const smFont = theme.fontSize?.sm ?? 12;
+  const baseFont = theme.fontSize?.base ?? 14;
+
+  return (
+    <View
+      testID="moonphase-proposals-section"
+      style={{
+        backgroundColor: c.surface1,
+        borderWidth: 1,
+        borderColor: withAlpha(c.accent, dark ? 0.55 : 0.45),
+        borderRadius: 6,
+        padding: compact ? 12 : 14,
+        gap: 10,
+      }}
+    >
+      <View
+        style={{
+          flexDirection: "row",
+          alignItems: "center",
+          justifyContent: "space-between",
+          gap: 8,
+        }}
+      >
+        <View style={{ flexDirection: "row", alignItems: "center", gap: 7 }}>
+          <Icon name="CircleDot" size={14} color={c.accent} />
+          <Text style={{ color: c.foreground, fontSize: smFont, fontWeight: "600" }}>
+            {zh ? `待确认进展（${proposals.length}）` : `Pending updates (${proposals.length})`}
+          </Text>
+        </View>
+        <Text style={{ color: c.foregroundMuted, fontSize: Math.max(11, smFont - 1) }}>
+          {zh ? "来自近期 AI 会话自动捕获，可一键采纳或修正" : "Captured from recent sessions"}
+        </Text>
+      </View>
+
+      <View style={{ gap: 6 }}>
+        {proposals.slice(0, 5).map((prop) => {
+          const pName = projectNameById.get(prop.projectId) ?? "";
+          return (
+            <View
+              key={prop.id}
+              testID={`proposal-row-${prop.id}`}
+              style={{
+                flexDirection: compact ? "column" : "row",
+                alignItems: compact ? "stretch" : "center",
+                justifyContent: "space-between",
+                gap: 10,
+                paddingHorizontal: 10,
+                paddingVertical: 8,
+                borderRadius: 4,
+                borderWidth: 1,
+                borderColor: c.border,
+                backgroundColor: c.surface0,
+              }}
+            >
+              <View style={{ flex: 1, minWidth: 0, gap: 2 }}>
+                <View style={{ flexDirection: "row", alignItems: "center", gap: 6, flexWrap: "wrap" }}>
+                  {pName ? (
+                    <Text style={{ color: c.accent, fontSize: Math.max(11, smFont - 1), fontWeight: "600" }}>
+                      {pName}
+                    </Text>
+                  ) : null}
+                  <Text style={{ color: c.foregroundMuted, fontSize: 11 }}>
+                    {formatEntryKind(prop.kind, zh)}
+                    {prop.suggestedProgress !== undefined ? ` · ${prop.suggestedProgress}%` : ""}
+                    {prop.evidence ? ` · ${prop.evidence}` : ""}
+                  </Text>
+                </View>
+                <Text numberOfLines={2} style={{ color: c.foreground, fontSize: baseFont }}>
+                  {prop.title}
+                </Text>
+              </View>
+
+              <View style={{ flexDirection: "row", alignItems: "center", gap: 6, flexShrink: 0 }}>
+                <Pressable
+                  testID={`proposal-accept-${prop.id}`}
+                  accessibilityRole="button"
+                  disabled={busy}
+                  onPress={() => onAccept(prop)}
+                  style={[
+                    {
+                      flexDirection: "row",
+                      alignItems: "center",
+                      gap: 4,
+                      paddingHorizontal: 10,
+                      paddingVertical: 5,
+                      borderRadius: 4,
+                      backgroundColor: c.accent,
+                      opacity: busy ? 0.6 : 1,
+                    },
+                    NO_OUTLINE_WEB,
+                    WEB_CURSOR_POINTER,
+                  ]}
+                >
+                  <Icon name="CircleCheck" size={13} color={c.accentForeground} />
+                  <Text style={{ color: c.accentForeground, fontSize: smFont, fontWeight: "600" }}>
+                    {zh ? "采纳" : "Accept"}
+                  </Text>
+                </Pressable>
+                <Pressable
+                  testID={`proposal-edit-${prop.id}`}
+                  accessibilityRole="button"
+                  accessibilityLabel={zh ? "修改后采纳" : "Edit before accepting"}
+                  disabled={busy}
+                  onPress={() => onEditAccept(prop)}
+                  style={[
+                    {
+                      width: 28,
+                      height: 28,
+                      borderRadius: 4,
+                      borderWidth: 1,
+                      borderColor: c.border,
+                      backgroundColor: c.surface1,
+                      alignItems: "center",
+                      justifyContent: "center",
+                    },
+                    NO_OUTLINE_WEB,
+                    WEB_CURSOR_POINTER,
+                  ]}
+                >
+                  <Icon name="Pencil" size={13} color={c.foregroundMuted} />
+                </Pressable>
+                <Pressable
+                  testID={`proposal-dismiss-${prop.id}`}
+                  accessibilityRole="button"
+                  accessibilityLabel={zh ? "忽略提议" : "Dismiss proposal"}
+                  disabled={busy}
+                  onPress={() => onDismiss(prop)}
+                  style={[
+                    {
+                      width: 28,
+                      height: 28,
+                      borderRadius: 4,
+                      borderWidth: 1,
+                      borderColor: c.border,
+                      backgroundColor: c.surface1,
+                      alignItems: "center",
+                      justifyContent: "center",
+                    },
+                    NO_OUTLINE_WEB,
+                    WEB_CURSOR_POINTER,
+                  ]}
+                >
+                  <Icon name="X" size={13} color={c.foregroundMuted} />
+                </Pressable>
+              </View>
+            </View>
+          );
+        })}
       </View>
     </View>
   );
@@ -743,6 +974,8 @@ export function MoonphaseScreen({
   const [backupOpen, setBackupOpen] = useState(false);
   const [headerMenuOpen, setHeaderMenuOpen] = useState(false);
   const [projectMenuTarget, setProjectMenuTarget] = useState<MoonProject | null>(null);
+  const [editingEntry, setEditingEntry] = useState<MoonProgressEntry | null>(null);
+  const [reviewingProposal, setReviewingProposal] = useState<MoonProposal | null>(null);
 
   const [newMilestoneTitle, setNewMilestoneTitle] = useState("");
   const [newMilestoneTargetDate, setNewMilestoneTargetDate] = useState("");
@@ -772,8 +1005,18 @@ export function MoonphaseScreen({
   const projects = state?.projects ?? [];
   const milestones = state?.milestones ?? [];
   const entries = state?.entries ?? [];
+  const proposals = state?.proposals ?? [];
   const snapshots = state?.snapshots ?? [];
   const pulses = state?.pulses ?? [];
+
+  const pendingProposals = useMemo(
+    () =>
+      proposals
+        .filter((p) => p.status === "pending")
+        .slice()
+        .sort((a, b) => b.occurredAt.localeCompare(a.occurredAt)),
+    [proposals],
+  );
 
   const selectedProject = useMemo(
     () => (selectedProjectId ? projects.find((p) => p.id === selectedProjectId) ?? null : null),
@@ -881,11 +1124,35 @@ export function MoonphaseScreen({
 
   const handleSync = async () => {
     try {
-      const res = await mutations.syncProjects.mutateAsync({});
+      const res = await mutations.syncProjects.mutateAsync({ includeSignals: true });
+      const extra =
+        res.gitEntriesAdded > 0 || res.starcodeMilestonesSynced > 0
+          ? zh
+            ? `，收录 ${res.gitEntriesAdded} 条 Git 进展、${res.starcodeMilestonesSynced} 项 Starcode 里程碑`
+            : `, +${res.gitEntriesAdded} Git entries, ${res.starcodeMilestonesSynced} Starcode milestones`
+          : "";
       toast.show(
         zh
-          ? `已同步：新增 ${res.addedCount} 个项目（共发现 ${res.totalDiscovered} 个）`
-          : `Synced: ${res.addedCount} added (${res.totalDiscovered} found)`,
+          ? `已同步：新增 ${res.addedCount} 个项目（共发现 ${res.totalDiscovered} 个）${extra}`
+          : `Synced: ${res.addedCount} added (${res.totalDiscovered} found)${extra}`,
+        { variant: "success" },
+      );
+    } catch (err) {
+      toast.error(err instanceof Error ? err.message : String(err));
+    }
+  };
+
+  const handleSyncSignalsOnly = async (projectId?: string) => {
+    try {
+      const res = await mutations.syncSignals.mutateAsync({
+        ...(projectId ? { projectId } : {}),
+        includeGit: true,
+        includeStarcode: true,
+      });
+      toast.show(
+        zh
+          ? `信号同步完成：${res.gitCommitsIndexed} 次提交，新增 ${res.gitEntriesAdded + res.starcodeEntriesAdded} 条进展，${res.starcodeMilestonesSynced} 项里程碑`
+          : `Signals synced: ${res.gitCommitsIndexed} commits, +${res.gitEntriesAdded + res.starcodeEntriesAdded} entries, ${res.starcodeMilestonesSynced} milestones`,
         { variant: "success" },
       );
     } catch (err) {
@@ -923,6 +1190,12 @@ export function MoonphaseScreen({
         setEditingProject(null);
         setEditorOpen(true);
       },
+    },
+    {
+      id: "sync-signals",
+      label: zh ? "扫描 Git / Starcode 活动信号" : "Scan Git & Starcode signals",
+      icon: "RefreshCw",
+      onPress: () => void handleSyncSignalsOnly(),
     },
     {
       id: "backup",
@@ -974,6 +1247,16 @@ export function MoonphaseScreen({
             setEditorOpen(true);
           },
         },
+        ...(projectMenuTarget.rootPath
+          ? [
+              {
+                id: "sync-project-signals",
+                label: zh ? "同步 Git / Starcode 信号" : "Sync Git & Starcode signals",
+                icon: "RefreshCw",
+                onPress: () => void handleSyncSignalsOnly(projectMenuTarget.id),
+              },
+            ]
+          : []),
         {
           id: "archive",
           label: projectMenuTarget.archived
@@ -1465,6 +1748,25 @@ export function MoonphaseScreen({
               </View>
             </View>
 
+            <PendingProposalsSection
+              proposals={pendingProposals.filter((p) => p.projectId === selectedProject.id)}
+              projectNameById={projectNameById}
+              theme={theme}
+              compact={compact}
+              zh={zh}
+              busy={mutations.reviewProposal.isPending}
+              onAccept={(prop) => {
+                void mutations.reviewProposal.mutateAsync({ proposalId: prop.id, action: "accept" });
+              }}
+              onEditAccept={(prop) => {
+                setEditingEntry(null);
+                setReviewingProposal(prop);
+              }}
+              onDismiss={(prop) => {
+                void mutations.reviewProposal.mutateAsync({ proposalId: prop.id, action: "dismiss" });
+              }}
+            />
+
             {/* Milestones */}
             <View
               testID="moonphase-milestones-section"
@@ -1620,6 +1922,10 @@ export function MoonphaseScreen({
                         theme={theme}
                         compact={compact}
                         zh={zh}
+                        onEdit={() => {
+                          setReviewingProposal(null);
+                          setEditingEntry(entry);
+                        }}
                         onDelete={() => void mutations.deleteEntry.mutateAsync({ entryId: entry.id })}
                       />
                     ))}
@@ -1660,6 +1966,25 @@ export function MoonphaseScreen({
                 </View>
               </View>
             ) : null}
+
+            <PendingProposalsSection
+              proposals={pendingProposals}
+              projectNameById={projectNameById}
+              theme={theme}
+              compact={compact}
+              zh={zh}
+              busy={mutations.reviewProposal.isPending}
+              onAccept={(prop) => {
+                void mutations.reviewProposal.mutateAsync({ proposalId: prop.id, action: "accept" });
+              }}
+              onEditAccept={(prop) => {
+                setEditingEntry(null);
+                setReviewingProposal(prop);
+              }}
+              onDismiss={(prop) => {
+                void mutations.reviewProposal.mutateAsync({ proposalId: prop.id, action: "dismiss" });
+              }}
+            />
 
             {/* Project Filter Bar */}
             {projects.length > 0 ? (
@@ -1948,6 +2273,10 @@ export function MoonphaseScreen({
                       compact={compact}
                       zh={zh}
                       onSelectProject={() => setSelectedProjectId(entry.projectId)}
+                      onEdit={() => {
+                        setReviewingProposal(null);
+                        setEditingEntry(entry);
+                      }}
                       onDelete={() => void mutations.deleteEntry.mutateAsync({ entryId: entry.id })}
                     />
                   ))}
@@ -2006,6 +2335,36 @@ export function MoonphaseScreen({
         zh={zh}
         onExport={(h) => mutations.exportBackup.mutateAsync({ horizon: h })}
         onImport={(json, mode) => mutations.importBackup.mutateAsync({ json, mode })}
+      />
+
+      <EditEntryModal
+        open={editingEntry !== null || reviewingProposal !== null}
+        onOpenChange={(next) => {
+          if (!next) {
+            setEditingEntry(null);
+            setReviewingProposal(null);
+          }
+        }}
+        entry={editingEntry}
+        proposal={reviewingProposal}
+        theme={theme}
+        zh={zh}
+        saving={mutations.updateEntry.isPending || mutations.reviewProposal.isPending}
+        onSaveEntry={async (payload) => {
+          await mutations.updateEntry.mutateAsync(payload);
+          toast.show(zh ? "已修正记录" : "Entry updated", { variant: "success" });
+        }}
+        onAcceptProposal={async (payload) => {
+          await mutations.reviewProposal.mutateAsync({
+            proposalId: payload.proposalId,
+            action: "accept",
+            title: payload.title,
+            detail: payload.detail,
+            kind: payload.kind,
+            progressAfter: payload.progressAfter,
+          });
+          toast.show(zh ? "已采纳并写入时间线" : "Proposal accepted", { variant: "success" });
+        }}
       />
 
       <OverflowMenuModal

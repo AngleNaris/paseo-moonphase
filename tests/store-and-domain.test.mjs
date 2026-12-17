@@ -178,9 +178,11 @@ test("server entry loads cleanly, registers all RPCs/hooks/tools, serves live st
   const prevHome = process.env.PASEO_HOME;
   const prevPluginId = process.env.PASEO_PLUGIN_ID;
   const fakeHome = mkdtempSync(join(tmpdir(), "moonphase-paseo-home-"));
+  const fakeProjectDir = join(fakeHome, "demo-project");
   process.env.PASEO_HOME = fakeHome;
   process.env.PASEO_PLUGIN_ID = "paseo-moonphase-test";
 
+  let cleanup;
   try {
     const handlers = new Map();
     const hooks = new Map();
@@ -227,9 +229,9 @@ test("server entry loads cleanly, registers all RPCs/hooks/tools, serves live st
             projects: [
               {
                 projectId: "paseo-proj-1",
-                projectDisplayName: "NightGarden",
-                projectRootPath: "C:\\_MY_WORK\\NightGarden",
-                projectKind: "git",
+                projectDisplayName: "DemoProject",
+                projectRootPath: fakeProjectDir,
+                projectKind: "directory",
               },
             ],
           };
@@ -240,11 +242,22 @@ test("server entry loads cleanly, registers all RPCs/hooks/tools, serves live st
           return { entries: [] };
         },
       },
+      agents: {
+        ref() {
+          return {
+            timeline: {
+              async refetch() {
+                return { entries: [] };
+              },
+            },
+          };
+        },
+      },
     };
 
-    const cleanup = contributeServer(mockServer);
+    cleanup = contributeServer(mockServer);
     assert.equal(settingsRegistered, true);
-    assert.equal(handlers.size, 11); // 10 RPCs + 1 subscription
+    assert.equal(handlers.size, 14); // 13 RPCs + 1 subscription
     assert.equal(hooks.has("agent.open.before"), true);
     assert.equal(hooks.has("workspace.create.after"), true);
     assert.equal(hooks.has("agent.turn.after"), true);
@@ -252,7 +265,7 @@ test("server entry loads cleanly, registers all RPCs/hooks/tools, serves live st
     // Trigger initial state RPC with autoSync
     const initial = await handlers.get("moonphase.state.get")({ autoSync: true }, { paseo: mockPaseo });
     assert.equal(initial.projects.length, 1);
-    assert.equal(initial.projects[0].name, "NightGarden");
+    assert.equal(initial.projects[0].name, "DemoProject");
     assert.equal(existsSync(initial.storagePath), true);
 
     // Subscribe to live events stream
@@ -277,7 +290,7 @@ test("server entry loads cleanly, registers all RPCs/hooks/tools, serves live st
           agentId: "agent-1",
           workspaceId: "ws-1",
           provider: "codex",
-          cwd: "C:\\_MY_WORK\\NightGarden",
+          cwd: fakeProjectDir,
           reason: "create",
           purpose: "interactive",
           title: "Test",
@@ -287,26 +300,27 @@ test("server entry loads cleanly, registers all RPCs/hooks/tools, serves live st
           tools: [],
           env: {},
           mcpServers: {},
-          capabilities: { tools: true, appendSystemPrompt: true },
+          capabilities: { tools: true, disabledTools: [], appendSystemPrompt: true, mcpServers: true },
         },
       },
       { paseo: mockPaseo, signal: abort.signal },
     );
-    assert.equal(openRes.tools.length, 2);
+    assert.equal(openRes.tools.length, 6);
     const logTool = openRes.tools.find((t) => t.name === "moonphase_log_progress");
     const getTool = openRes.tools.find((t) => t.name === "moonphase_get_progress");
-    assert.ok(logTool && getTool);
+    const msTool = openRes.tools.find((t) => t.name === "moonphase_upsert_milestone");
+    assert.ok(logTool && getTool && msTool);
 
     const logRes = await logTool.execute(
       { title: "完成渲染管线里程碑", progressAfter: 60, kind: "milestone" },
-      { agent: { id: "agent-1", workspaceId: "ws-1", cwd: "C:\\_MY_WORK\\NightGarden" }, paseo: mockPaseo, signal: abort.signal },
+      { agent: { id: "agent-1", workspaceId: "ws-1", cwd: fakeProjectDir }, paseo: mockPaseo, signal: abort.signal },
     );
-    assert.match(logRes.text, /NightGarden/);
+    assert.match(logRes.text, /DemoProject/);
     assert.match(logRes.text, /60%/);
 
     const readRes = await getTool.execute(
       {},
-      { agent: { id: "agent-1", workspaceId: "ws-1", cwd: "C:\\_MY_WORK\\NightGarden" }, paseo: mockPaseo, signal: abort.signal },
+      { agent: { id: "agent-1", workspaceId: "ws-1", cwd: fakeProjectDir }, paseo: mockPaseo, signal: abort.signal },
     );
     assert.match(readRes.text, /60%/);
     assert.equal(received.some((e) => e.type === "updated"), true);
@@ -314,7 +328,7 @@ test("server entry loads cleanly, registers all RPCs/hooks/tools, serves live st
     // Passive turn hook records activity pulse
     await hooks.get("agent.turn.after")(
       {
-        agent: { id: "agent-1", workspaceId: "ws-1", cwd: "C:\\_MY_WORK\\NightGarden", background: false },
+        agent: { id: "agent-1", workspaceId: "ws-1", cwd: fakeProjectDir, background: false },
         turnId: "t1",
         outcome: { kind: "completed" },
       },
@@ -327,9 +341,11 @@ test("server entry loads cleanly, registers all RPCs/hooks/tools, serves live st
     abort.abort();
     await subPromise;
     await cleanup();
+    cleanup = undefined;
     assert.equal(settingsUnsubscribed, true);
     assert.equal(hooks.size, 0);
   } finally {
+    if (cleanup) await cleanup();
     if (prevHome === undefined) delete process.env.PASEO_HOME;
     else process.env.PASEO_HOME = prevHome;
     if (prevPluginId === undefined) delete process.env.PASEO_PLUGIN_ID;

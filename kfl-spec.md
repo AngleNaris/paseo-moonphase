@@ -2,7 +2,7 @@
 
 ## 1. Scope & Visual Path
 
-- **Mode**: Build (v0.1.0 initial plugin UI)
+- **Mode**: Build (v0.1.0 initial plugin UI + v0.2.0 Pending Proposals Inbox, Entry Correction Modal & Automated Signal Capture Settings)
 - **Visual Path**: **Inherit** — strictly inherits Paseo host theme tokens (`theme.colors.*` + `theme.fontSize.*`) and FanFrame/Paseo dark & light surface grammar. No standalone visual system or decorative marketing shell.
 - **Target Platforms**: Paseo Desktop / Web (wide `1440×900`, standard `1200×800`, compact/narrow `480×860`), plus cross-platform React Native compatibility (iOS / Android layout via `layout.compact`).
 - **UI Languages**: Simplified Chinese (`zh-CN`) and English (`en`) via `defineTranslations`.
@@ -27,11 +27,13 @@
 
 | Region | Tier 1 (Persistent, max 2–3) | Tier 2 (Contextual / Hover 0px-shift) | Tier 3 (Overflow `⋯` / Modal / Settings) |
 | --- | --- | --- | --- |
-| Main Header | Primary `+ 记录进展`, Secondary `同步项目` | — | `⋯` 菜单：`新建项目`、`导出 Markdown 复盘`、`导出 JSON 备份`、`导入备份`、`显示已归档`、`插件设置` |
+| Main Header | Primary `+ 记录进展`, Secondary `同步信号` / `同步项目` | — | `⋯` 菜单：`新建项目`、`同步真实信号`、`导出 Markdown 复盘`、`导出 JSON 备份`、`导入备份`、`显示已归档`、`插件设置` |
+| Pending Proposals Inbox | `采纳` / `调整` / `忽略` inline on pending proposals (only shown when pending > 0) | — | `EditEntryModal` (调整并采纳进展提议) |
 | Project Row | Click row → open Project Detail | Hover/focus reveals quick `+` checkpoint & `⋯` action trigger inside a fixed-width slot (`0px` shift); compact shows `⋯` | Project `⋯` modal/menu: `编辑项目`、`调整月相`、`打开工作区`、`归档/恢复`、`删除项目` |
-| Timeline Row | Click project chip → Project Detail | Hover/focus reveals `⋯` inside fixed slot (`0px` shift) | Entry actions: `删除记录` |
+| Timeline Row | Click project chip → Project Detail | Hover/focus reveals `编辑` + `删除` inside fixed slot (`0px` shift) | `EditEntryModal` (修正进展记录) |
 | Modal Footer | Equal-width dedicated row (`ALN-22`): `取消` + primary submit | — | — |
-| Workspace Panel | Primary `+ 记录进展`, Secondary `全景视图` | Milestone checkbox toggle inline | Project link / quick phase selector |
+| Workspace Panel | Primary `+ 记录进展`, Secondary `全景视图` | Milestone checkbox toggle inline + inline pending proposal `采纳` / `忽略` | Project link / quick phase selector |
+| Settings Screen | General preferences + Automated Signal Capture (`会话捕获模式`、`Git 同步`、`Starcode 同步`、`同步周期`、`停滞提醒`) | — | Manual `立即同步真实信号` / `立即扫描 Paseo 项目` |
 
 ## 4. Reused Host Primitives (`REU-10`, `REU-11`)
 
@@ -42,9 +44,9 @@
 ## 5. Verification Plan (`VER-1`, `VER-1a`, `VER-2`)
 
 - **ENG**: `npm run typecheck`, `npm test`, dual-runtime `esbuild` bundle boundary audit, `rg` DOM-leak audit on `client/`.
-- **DATA**: Real atomic JSON persistence, cold-reload hydration, corrupt-file backup recovery, Paseo project sync, JSON import/export, Markdown report export, subscription push, and slash/agent-tool execution.
+- **DATA**: Real atomic JSON persistence, cold-reload hydration, corrupt-file backup recovery, cross-process `fs.watch` + `mtimeMs:size` synchronization, Git/Starcode read-only signal sync, turn extraction + `dedupeKey` idempotency, Proposal inbox accept/dismiss suppression, JSON import/export, Markdown report export, subscription push, standalone stdio MCP (`bin/moonphase-mcp.mjs`), CLI (`bin/moonphase-cli.mjs`), and slash/agent-tool execution.
 - **VIS + FLOW**: Offline Playwright harness rendering the real React client components backed by a real in-process `MoonphaseStore` across:
   - Dark & Light themes (FanFrame Dark `#1c1e23` and FanFrame Light `#f7f8fa`)
-  - Wide desktop (`1440×900`), standard desktop (`1200×800`), compact narrow (`480×860`)
-  - All primary views & states: Overview (rhythm heatmap + trajectory chart + project list), Timeline (grouped by month + kind filter), Project Detail (trajectory + milestone checklist + project timeline), Workspace Panel, Log Progress Modal, Overflow Menu, Empty State, and interactive mutations (logging a checkpoint, toggling a milestone, switching horizons/filters, opening/closing modal with `Esc`, hover actions with 0px shift).
-  - Screenshots saved in non-hidden `docs/screenshots/` and inspected pixel-by-pixel.
+  - Wide desktop (`1440×900`), standard desktop (`1200×800`), compact narrow (`480×860`), settings (`960×820`)
+  - All primary views & states: Overview (pending proposals inbox + rhythm heatmap + trajectory chart + project list), Timeline (grouped by month + kind filter + source badges + entry edit/delete), Project Detail (project proposals + trajectory + milestone checklist + project timeline), Workspace Panel (inline proposal review + quick check-in), Settings Screen (general + automated signal capture), Log Progress Modal, Edit Entry / Review Proposal Modal, Overflow Menu, Empty State, and interactive mutations.
+  - Screenshots (`01`–`09`) saved in non-hidden `docs/screenshots/` and inspected pixel-by-pixel.

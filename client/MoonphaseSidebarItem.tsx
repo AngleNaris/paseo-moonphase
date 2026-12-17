@@ -15,11 +15,15 @@ export function MoonphaseSidebarItem({
   const settings = useMoonphaseSettingsValues();
   const stateQuery = useMoonphaseState(host.id, false);
 
-  const stagnantCount = useMemo(() => {
+  const attentionCount = useMemo(() => {
     const list = stateQuery.data?.projects ?? [];
     const nowMs = Date.now();
-    return list.filter((p) => isProjectStagnant(p, settings.stagnantDays, nowMs)).length;
-  }, [stateQuery.data?.projects, settings.stagnantDays]);
+    const stagnant = list.filter((p) => isProjectStagnant(p, settings.stagnantDays, nowMs)).length;
+    const pendingProposals = (stateQuery.data?.proposals ?? []).filter(
+      (pr) => pr.status === "pending",
+    ).length;
+    return stagnant + pendingProposals;
+  }, [stateQuery.data?.projects, stateQuery.data?.proposals, settings.stagnantDays]);
 
   return (
     <SidebarRow
@@ -27,7 +31,7 @@ export function MoonphaseSidebarItem({
       active={currentScreen?.screenId === "moonphase"}
       onPress={() => openScreen({ screenId: "moonphase" })}
       trailing={
-        stagnantCount > 0 ? (
+        attentionCount > 0 ? (
           <View
             style={[
               styles.badge,
@@ -38,7 +42,7 @@ export function MoonphaseSidebarItem({
             ]}
           >
             <Text style={[styles.badgeText, { color: theme.colors.statusWarning }]}>
-              {stagnantCount > 99 ? "99+" : String(stagnantCount)}
+              {attentionCount > 99 ? "99+" : String(attentionCount)}
             </Text>
           </View>
         ) : undefined

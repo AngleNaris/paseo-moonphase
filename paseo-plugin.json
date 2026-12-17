@@ -1,11 +1,11 @@
 {
   "id": "paseo-moonphase",
   "name": "Moonphase",
-  "description": "Long-horizon cross-project progress observatory for Paseo: persistent project phases, milestones, progress timeline, activity rhythm heatmaps, trajectory charts, workspace panel, /moon quick check-ins, and optional agent progress tools.",
+  "description": "Long-horizon cross-project progress observatory for Paseo: persistent project phases, milestones, progress timeline, rhythm heatmaps, trajectory charts, workspace panel, /moon check-ins, 6 agent tools with stdio MCP fallback, and automated Git/Starcode/turn progress capture.",
   "translations": {
     "zh-CN": {
       "name": "月相仪 · Moonphase",
-      "description": "面向 Paseo 的跨项目长期进度观测与记录插件：持久化追踪项目月相阶段、里程碑、跨月时间线、推进节律热力图与进度走势，并提供工作区侧栏面板、/moon 快捷记录与智能体读写工具。"
+      "description": "面向 Paseo 的跨项目长期进度观测与记录插件：持久化追踪项目月相阶段、里程碑、跨月时间线、推进节律热力图与进度走势，提供 6 项 AI 读写工具、独立 stdio MCP / CLI、工作区面板、/moon 命令以及 Git / Starcode / 回合自动捕获闭环。"
     }
   },
   "requirements": {

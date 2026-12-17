@@ -11,7 +11,10 @@ import {
   importBackupRpc,
   logProgressRpc,
   moonphaseSettings,
+  reviewProposalRpc,
   syncPaseoProjectsRpc,
+  syncProjectSignalsRpc,
+  updateProgressEntryRpc,
   upsertMilestoneRpc,
   upsertProjectRpc,
   type MoonSettings,
@@ -84,10 +87,13 @@ export function useMoonphaseMutations(hostId: string) {
   };
 
   const syncProjectsRpcFn = useRpc(syncPaseoProjectsRpc);
+  const syncSignalsRpcFn = useRpc(syncProjectSignalsRpc);
   const upsertProjectRpcFn = useRpc(upsertProjectRpc);
   const deleteProjectRpcFn = useRpc(deleteProjectRpc);
   const logProgressRpcFn = useRpc(logProgressRpc);
+  const updateEntryRpcFn = useRpc(updateProgressEntryRpc);
   const deleteEntryRpcFn = useRpc(deleteProgressEntryRpc);
+  const reviewProposalRpcFn = useRpc(reviewProposalRpc);
   const upsertMilestoneRpcFn = useRpc(upsertMilestoneRpc);
   const deleteMilestoneRpcFn = useRpc(deleteMilestoneRpc);
   const exportBackupRpcFn = useRpc(exportBackupRpc);
@@ -95,6 +101,10 @@ export function useMoonphaseMutations(hostId: string) {
 
   const syncProjects = useMutation({
     mutationFn: (input: Parameters<typeof syncProjectsRpcFn>[0]) => syncProjectsRpcFn(input),
+    onSuccess: (res) => applyState(res.state),
+  });
+  const syncSignals = useMutation({
+    mutationFn: (input: Parameters<typeof syncSignalsRpcFn>[0]) => syncSignalsRpcFn(input),
     onSuccess: (res) => applyState(res.state),
   });
   const upsertProject = useMutation({
@@ -109,8 +119,16 @@ export function useMoonphaseMutations(hostId: string) {
     mutationFn: (input: Parameters<typeof logProgressRpcFn>[0]) => logProgressRpcFn(input),
     onSuccess: (res) => applyState(res.state),
   });
+  const updateEntry = useMutation({
+    mutationFn: (input: Parameters<typeof updateEntryRpcFn>[0]) => updateEntryRpcFn(input),
+    onSuccess: (res) => applyState(res.state),
+  });
   const deleteEntry = useMutation({
     mutationFn: (input: Parameters<typeof deleteEntryRpcFn>[0]) => deleteEntryRpcFn(input),
+    onSuccess: (res) => applyState(res.state),
+  });
+  const reviewProposal = useMutation({
+    mutationFn: (input: Parameters<typeof reviewProposalRpcFn>[0]) => reviewProposalRpcFn(input),
     onSuccess: (res) => applyState(res.state),
   });
   const upsertMilestone = useMutation({
@@ -131,10 +149,13 @@ export function useMoonphaseMutations(hostId: string) {
 
   return {
     syncProjects,
+    syncSignals,
     upsertProject,
     deleteProject,
     logProgress,
+    updateEntry,
     deleteEntry,
+    reviewProposal,
     upsertMilestone,
     deleteMilestone,
     exportBackup,

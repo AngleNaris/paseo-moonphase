@@ -2,7 +2,7 @@ import type { PluginTheme } from "@getpaseo/plugin";
 import { copyText, Icon, Modal, TextInput, useToast } from "@getpaseo/plugin/client/ui";
 import { useEffect, useState } from "react";
 import { Pressable, Text, View } from "react-native";
-import type { MoonProject } from "../shared/contracts";
+import type { MoonProgressEntry, MoonProject, MoonProposal } from "../shared/contracts";
 import {
   MOON_ENTRY_KINDS,
   MOON_PHASES,
@@ -108,6 +108,7 @@ export function LogProgressModal({
       setError(zh ? "日期格式请使用 YYYY-MM-DD" : "Use YYYY-MM-DD date format");
       return;
     }
+    const isToday = cleanDate === toDateKey(new Date());
     setError(null);
     try {
       await onSubmit({
@@ -117,7 +118,7 @@ export function LogProgressModal({
         ...(detail.trim() ? { detail: detail.trim() } : {}),
         ...(progressAfter !== undefined ? { progressAfter } : {}),
         ...(phaseOverride ? { phaseAfter: phaseOverride } : {}),
-        ...(cleanDate ? { occurredAt: `${cleanDate}T12:00:00.000Z` } : {}),
+        ...(cleanDate && !isToday ? { occurredAt: `${cleanDate}T12:00:00.000Z` } : {}),
       });
       onOpenChange(false);
     } catch (err) {
@@ -1019,6 +1020,295 @@ export function BackupModal({
                 </Text>
               </Pressable>
             </View>
+          </View>
+        </View>
+      </Modal.Content>
+    </Modal>
+  );
+}
+
+export interface EditEntryModalProps {
+  readonly open: boolean;
+  readonly onOpenChange: (open: boolean) => void;
+  readonly entry: MoonProgressEntry | null;
+  readonly proposal: MoonProposal | null;
+  readonly theme: PluginTheme;
+  readonly zh: boolean;
+  readonly saving: boolean;
+  readonly onSaveEntry: (payload: {
+    entryId: string;
+    title: string;
+    detail?: string | null;
+    kind: MoonEntryKind;
+    progressAfter?: number | null;
+    occurredAt?: string;
+  }) => Promise<void>;
+  readonly onAcceptProposal: (payload: {
+    proposalId: string;
+    title: string;
+    detail?: string;
+    kind: MoonEntryKind;
+    progressAfter?: number;
+  }) => Promise<void>;
+}
+
+export function EditEntryModal({
+  open,
+  onOpenChange,
+  entry,
+  proposal,
+  theme,
+  zh,
+  saving,
+  onSaveEntry,
+  onAcceptProposal,
+}: EditEntryModalProps) {
+  const c = theme.colors;
+  const dark = isDarkColor(c.surface0);
+  const smFont = theme.fontSize?.sm ?? 12;
+  const baseFont = theme.fontSize?.base ?? 14;
+
+  const [kind, setKind] = useState<MoonEntryKind>("checkpoint");
+  const [title, setTitle] = useState("");
+  const [detail, setDetail] = useState("");
+  const [progressText, setProgressText] = useState("");
+  const [dateKey, setDateKey] = useState("");
+  const [error, setError] = useState<string | null>(null);
+
+  useEffect(() => {
+    if (!open) return;
+    if (entry) {
+      setKind(entry.kind);
+      setTitle(entry.title);
+      setDetail(entry.detail ?? "");
+      setProgressText(entry.progressAfter !== undefined ? String(entry.progressAfter) : "");
+      setDateKey(toDateKey(entry.occurredAt));
+    } else if (proposal) {
+      setKind(proposal.kind);
+      setTitle(proposal.title);
+      setDetail(proposal.detail ?? "");
+      setProgressText(proposal.suggestedProgress !== undefined ? String(proposal.suggestedProgress) : "");
+      setDateKey(toDateKey(proposal.occurredAt));
+    }
+    setError(null);
+  }, [open, entry, proposal]);
+
+  const handleSubmit = async () => {
+    const cleanTitle = title.trim();
+    if (!cleanTitle) {
+      setError(zh ? "进展摘要不能为空" : "Summary is required");
+      return;
+    }
+    let progressValue: number | undefined;
+    if (progressText.trim() !== "") {
+      const n = Number(progressText.trim());
+      if (!Number.isFinite(n) || n < 0 || n > 100) {
+        setError(zh ? "进度请输入 0 到 100 的整数" : "Progress must be 0-100");
+        return;
+      }
+      progressValue = clampProgress(n);
+    }
+    if (dateKey.trim() && !/^\d{4}-\d{2}-\d{2}$/.test(dateKey.trim())) {
+      setError(zh ? "日期格式请使用 YYYY-MM-DD" : "Use YYYY-MM-DD");
+      return;
+    }
+    setError(null);
+    try {
+      if (entry) {
+        await onSaveEntry({
+          entryId: entry.id,
+          title: cleanTitle,
+          detail: detail.trim() || null,
+          kind,
+          progressAfter: progressValue !== undefined ? progressValue : null,
+          ...(dateKey.trim() ? { occurredAt: `${dateKey.trim()}T12:00:00.000Z` } : {}),
+        });
+      } else if (proposal) {
+        await onAcceptProposal({
+          proposalId: proposal.id,
+          title: cleanTitle,
+          ...(detail.trim() ? { detail: detail.trim() } : {}),
+          kind,
+          ...(progressValue !== undefined ? { progressAfter: progressValue } : {}),
+        });
+      }
+      onOpenChange(false);
+    } catch (err) {
+      setError(err instanceof Error ? err.message : String(err));
+    }
+  };
+
+  const inputStyle = {
+    borderWidth: 1,
+    borderColor: c.border,
+    borderRadius: 4,
+    backgroundColor: c.surface0,
+    color: c.foreground,
+    fontSize: baseFont,
+    paddingHorizontal: 10,
+    paddingVertical: 8,
+  };
+
+  return (
+    <Modal
+      open={open}
+      onOpenChange={onOpenChange}
+      title={
+        proposal
+          ? zh
+            ? "调整并采纳进展提议"
+            : "Review & Accept Proposal"
+          : zh
+            ? "修正进展记录"
+            : "Edit Progress Entry"
+      }
+    >
+      <Modal.Content>
+        <View testID="moonphase-edit-entry-modal" style={{ gap: 14 }}>
+          <View style={{ gap: 6 }}>
+            <Text style={{ color: c.foregroundMuted, fontSize: smFont }}>
+              {zh ? "记录类型" : "Entry type"}
+            </Text>
+            <View style={{ flexDirection: "row", flexWrap: "wrap", gap: 6 }}>
+              {MOON_ENTRY_KINDS.map((k) => {
+                const selected = kind === k;
+                return (
+                  <Pressable
+                    key={k}
+                    accessibilityRole="button"
+                    onPress={() => setKind(k)}
+                    style={[
+                      {
+                        paddingHorizontal: 9,
+                        paddingVertical: 4,
+                        borderRadius: 4,
+                        borderWidth: 1,
+                        borderColor: selected ? c.accent : c.border,
+                        backgroundColor: selected
+                          ? withAlpha(c.accent, dark ? 0.22 : 0.12)
+                          : c.surface2,
+                      },
+                      NO_OUTLINE_WEB,
+                      WEB_CURSOR_POINTER,
+                    ]}
+                  >
+                    <Text style={{ color: selected ? c.foreground : c.foregroundMuted, fontSize: smFont }}>
+                      {formatEntryKind(k, zh)}
+                    </Text>
+                  </Pressable>
+                );
+              })}
+            </View>
+          </View>
+
+          <View style={{ gap: 6 }}>
+            <Text style={{ color: c.foregroundMuted, fontSize: smFont }}>
+              {zh ? "进展摘要" : "Summary"}
+            </Text>
+            <TextInput
+              testID="edit-entry-title-input"
+              value={title}
+              onChangeText={setTitle}
+              style={[inputStyle, NO_OUTLINE_WEB]}
+            />
+          </View>
+
+          <View style={{ flexDirection: "row", gap: 10 }}>
+            <View style={{ flex: 1, gap: 6 }}>
+              <Text style={{ color: c.foregroundMuted, fontSize: smFont }}>
+                {zh ? "更新进度（0–100%，可留空）" : "Progress (0–100%)"}
+              </Text>
+              <TextInput
+                testID="edit-entry-progress-input"
+                value={progressText}
+                onChangeText={setProgressText}
+                placeholder="0–100"
+                placeholderTextColor={c.foregroundMuted}
+                keyboardType="numeric"
+                style={[inputStyle, NO_OUTLINE_WEB]}
+              />
+            </View>
+            {entry ? (
+              <View style={{ flex: 1, gap: 6 }}>
+                <Text style={{ color: c.foregroundMuted, fontSize: smFont }}>
+                  {zh ? "发生日期" : "Date"}
+                </Text>
+                <TextInput
+                  value={dateKey}
+                  onChangeText={setDateKey}
+                  placeholder="YYYY-MM-DD"
+                  placeholderTextColor={c.foregroundMuted}
+                  style={[inputStyle, NO_OUTLINE_WEB]}
+                />
+              </View>
+            ) : null}
+          </View>
+
+          <View style={{ gap: 6 }}>
+            <Text style={{ color: c.foregroundMuted, fontSize: smFont }}>
+              {zh ? "补充说明" : "Details"}
+            </Text>
+            <TextInput
+              value={detail}
+              onChangeText={setDetail}
+              multiline
+              numberOfLines={3}
+              style={[inputStyle, { minHeight: 70, textAlignVertical: "top" }, NO_OUTLINE_WEB]}
+            />
+          </View>
+
+          {error ? <Text style={{ color: c.statusDanger, fontSize: smFont }}>{error}</Text> : null}
+
+          <View style={{ flexDirection: "row", gap: 10, paddingTop: 4 }}>
+            <Pressable
+              accessibilityRole="button"
+              onPress={() => onOpenChange(false)}
+              style={[
+                {
+                  flex: 1,
+                  paddingVertical: 9,
+                  borderRadius: 4,
+                  borderWidth: 1,
+                  borderColor: c.border,
+                  backgroundColor: c.surface2,
+                  alignItems: "center",
+                },
+                NO_OUTLINE_WEB,
+                WEB_CURSOR_POINTER,
+              ]}
+            >
+              <Text style={{ color: c.foreground, fontSize: baseFont }}>
+                {zh ? "取消" : "Cancel"}
+              </Text>
+            </Pressable>
+            <Pressable
+              testID="edit-entry-submit"
+              accessibilityRole="button"
+              disabled={saving}
+              onPress={() => void handleSubmit()}
+              style={[
+                {
+                  flex: 1,
+                  paddingVertical: 9,
+                  borderRadius: 4,
+                  backgroundColor: c.accent,
+                  alignItems: "center",
+                  opacity: saving ? 0.6 : 1,
+                },
+                NO_OUTLINE_WEB,
+                WEB_CURSOR_POINTER,
+              ]}
+            >
+              <Text style={{ color: c.accentForeground, fontSize: baseFont, fontWeight: "600" }}>
+                {proposal
+                  ? zh
+                    ? "确认采纳"
+                    : "Accept"
+                  : zh
+                    ? "保存修改"
+                    : "Save"}
+              </Text>
+            </Pressable>
           </View>
         </View>
       </Modal.Content>

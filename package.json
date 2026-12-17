@@ -1,15 +1,20 @@
 {
   "name": "paseo-moonphase",
   "private": true,
-  "version": "0.1.0",
+  "version": "0.2.0",
   "description": "Long-horizon cross-project progress observatory for Paseo.",
   "license": "MIT",
+  "bin": {
+    "moonphase-cli": "bin/moonphase-cli.mjs",
+    "moonphase-mcp": "bin/moonphase-mcp.mjs"
+  },
   "files": [
     "paseo-plugin.json",
     "OVERVIEW.md",
     "OVERVIEW.*.md",
     "index.client.tsx",
     "index.server.ts",
+    "bin/",
     "client/",
     "server/",
     "shared/"
