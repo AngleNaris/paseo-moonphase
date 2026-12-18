@@ -1,7 +1,7 @@
 {
   "name": "paseo-moonphase",
   "private": true,
-  "version": "0.3.0",
+  "version": "0.3.1",
   "description": "Track selected Paseo projects and browse their timelines and plans.",
   "license": "MIT",
   "repository": {
@@ -16,6 +16,7 @@
     "paseo-plugin.json",
     "OVERVIEW.md",
     "OVERVIEW.*.md",
+    "docs/preview/",
     "LICENSE",
     "index.client.tsx",
     "index.server.ts",

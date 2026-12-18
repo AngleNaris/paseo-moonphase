@@ -15,7 +15,7 @@ import {
   groups,
   isProjectCompleted,
   projectProgress,
-  readableUpdate,
+  projectRowSummary,
   shortDate,
   sortProjects,
   type ProjectBucket,
@@ -579,7 +579,7 @@ export function MoonphaseScreen({
                     ) : (
                       <View role="navigation" accessibilityLabel={zh ? "项目列表" : "Project list"}>
                         {visibleProjects.map((item) => {
-                        const { project, status, percent, latest, date } = item;
+                        const { project, status, date } = item;
                         const active = current?.project.id === project.id;
                         const color = ink(status, c);
                         const phaseLabel = zh
@@ -594,7 +594,7 @@ export function MoonphaseScreen({
                             : status === "updated"
                               ? color
                               : c.foregroundMuted;
-                        const summaryText = latest ? readableUpdate(latest, zh) : project.summary;
+                        const summaryText = projectRowSummary(item, zh, statusLabel);
                         const dateText = shortDate(date, zh, now);
 
                         return (
@@ -645,16 +645,6 @@ export function MoonphaseScreen({
                               >
                                 {project.name}
                               </Text>
-                              {percent !== null && (
-                                <Text
-                                  style={[
-                                    TABULAR_NUMS,
-                                    { fontSize: t.sm + 0.5, fontWeight: "600", color },
-                                  ]}
-                                >
-                                  {percent}%
-                                </Text>
-                              )}
                             </View>
                             {showStatus ? (
                               <>
@@ -688,6 +678,7 @@ export function MoonphaseScreen({
                                   <View style={{ flex: 1 }} />
                                   {!!dateText && (
                                     <Text
+                                      testID={"row-date-" + project.id}
                                       style={[
                                         TABULAR_NUMS,
                                         { fontSize: t.xs, lineHeight: 15, color: c.foregroundMuted },
@@ -722,6 +713,7 @@ export function MoonphaseScreen({
                                   )}
                                   {!!dateText && (
                                     <Text
+                                      testID={"row-date-" + project.id}
                                       style={[
                                         TABULAR_NUMS,
                                         {

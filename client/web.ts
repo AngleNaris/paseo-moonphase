@@ -1,3 +1,4 @@
+import { useSyncExternalStore } from "react";
 import { Platform, type TextStyle, type ViewStyle } from "react-native";
 
 export const NO_OUTLINE_WEB: ViewStyle | undefined =
@@ -20,61 +21,74 @@ export const WEB_TRANSITION_FAST: ViewStyle | undefined =
       } as unknown as ViewStyle)
     : undefined;
 
-export function prefersReducedMotion(): boolean {
-  if (Platform.OS !== "web") return true;
-  try {
-    const matchMedia = (globalThis as { matchMedia?: (query: string) => { matches: boolean } })
-      .matchMedia;
-    return Boolean(matchMedia?.("(prefers-reduced-motion: reduce)")?.matches);
-  } catch {
-    return false;
-  }
+type MotionQuery = {
+  matches: boolean;
+  addEventListener?(type: "change", notify: () => void): void;
+  removeEventListener?(type: "change", notify: () => void): void;
+};
+
+const web = globalThis as {
+  matchMedia?(query: string): MotionQuery;
+  CSS?: { supports(property: string, value: string): boolean };
+};
+const motionQuery = Platform.OS === "web"
+  ? web.matchMedia?.("(prefers-reduced-motion: reduce)")
+  : undefined;
+
+function subscribeMotion(notify: () => void) {
+  motionQuery?.addEventListener?.("change", notify);
+  return () => motionQuery?.removeEventListener?.("change", notify);
 }
 
-export function webCollapseTransition(reducedMotion = prefersReducedMotion()): ViewStyle | undefined {
-  if (Platform.OS !== "web" || reducedMotion) return undefined;
+function reducedMotion() {
+  return Platform.OS !== "web" || Boolean(motionQuery?.matches);
+}
+
+export function useReducedMotion() {
+  return useSyncExternalStore(subscribeMotion, reducedMotion, reducedMotion);
+}
+
+function transition(property: string, reduce: boolean) {
   return {
-    transitionProperty: "height, opacity",
-    transitionDuration: `${COLLAPSE_DURATION_MS}ms`,
+    transitionProperty: reduce ? "none" : property,
+    transitionDuration: reduce ? "0ms" : `${COLLAPSE_DURATION_MS}ms`,
     transitionTimingFunction: COLLAPSE_EASING,
+  };
+}
+
+export function webCollapseStyle(open: boolean, reduce: boolean): ViewStyle | undefined {
+  if (Platform.OS !== "web") return undefined;
+  return {
+    display: "grid",
+    gridTemplateRows: open ? "1fr" : "0fr",
+    gridTemplateColumns: "minmax(0, 1fr)",
+    opacity: open ? 1 : 0,
+    visibility: open ? "visible" : "hidden",
+    ...transition("grid-template-rows, opacity, visibility", reduce),
   } as unknown as ViewStyle;
 }
 
-export function webChevronTransition(reducedMotion = prefersReducedMotion()): ViewStyle | undefined {
-  if (Platform.OS !== "web" || reducedMotion) return undefined;
-  return {
-    transitionProperty: "transform, color",
-    transitionDuration: `${COLLAPSE_DURATION_MS}ms`,
-    transitionTimingFunction: COLLAPSE_EASING,
-  } as unknown as ViewStyle;
+export function webChevronTransition(reduce: boolean): ViewStyle | undefined {
+  if (Platform.OS !== "web") return undefined;
+  return transition("transform, color", reduce) as unknown as ViewStyle;
 }
 
-export function scheduleAfterPaint(fn: () => void): () => void {
-  if (Platform.OS === "web") {
-    const raf = (
-      globalThis as {
-        requestAnimationFrame?: (cb: () => void) => number;
-        cancelAnimationFrame?: (id: number) => void;
-      }
-    ).requestAnimationFrame;
-    const caf = (
-      globalThis as {
-        cancelAnimationFrame?: (id: number) => void;
-      }
-    ).cancelAnimationFrame;
-    if (typeof raf === "function") {
-      let id2 = 0;
-      const id1 = raf(() => {
-        id2 = raf(fn);
-      });
-      return () => {
-        caf?.(id1);
-        if (id2) caf?.(id2);
-      };
-    }
-  }
-  const timer = setTimeout(fn, 16);
-  return () => clearTimeout(timer);
+// An immediate line clamp would shrink the row before its details start closing.
+export function webTitleStyle(open: boolean, reduce: boolean, lineHeight: number): TextStyle | undefined {
+  const collapsed = `calc-size(auto, min(size, ${2 * lineHeight}px))`;
+  if (Platform.OS !== "web" || !web.CSS?.supports("height", collapsed)) return undefined;
+  return {
+    display: "-webkit-box",
+    WebkitBoxOrient: "vertical",
+    WebkitLineClamp: open ? "none" : "2",
+    height: open ? "calc-size(auto, size)" : collapsed,
+    overflow: "hidden",
+    // Apply the ellipsis only after the last line has slid out of view.
+    ...transition("height, -webkit-line-clamp", reduce),
+    transitionBehavior: "allow-discrete",
+    transitionDuration: reduce ? "0ms" : `${COLLAPSE_DURATION_MS}ms, 0ms`,
+    transitionDelay: open || reduce ? "0ms" : `0ms, ${COLLAPSE_DURATION_MS}ms`,
+  } as unknown as TextStyle;
 }
 
 export const TABULAR_NUMS: TextStyle =

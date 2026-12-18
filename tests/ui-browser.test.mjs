@@ -87,7 +87,7 @@ function seedSyntheticStore(filePath) {
     tracked: true,
     name: "月相仪 · Moonphase",
     paseoProjectId: "proj-moonphase",
-    rootPath: "C:\\_MY_WORK\\paseo-moonphase",
+    rootPath: "C:\\ExampleProjects\\paseo-moonphase",
     summary: "记录各项目的重要进展，方便跨月回顾。",
     phase: "new_moon",
     progress: 0,
@@ -156,7 +156,7 @@ function seedSyntheticStore(filePath) {
     tracked: true,
     name: "星穹分镜工作流",
     paseoProjectId: "proj-stage",
-    rootPath: "C:\\_MY_WORK\\sample-stage",
+    rootPath: "C:\\ExampleProjects\\sample-stage",
     summary: "多镜头分镜节奏编排、素材批次管理与自动成片校对",
     phase: "new_moon",
     progress: 0,
@@ -464,7 +464,7 @@ after(async () => {
   });
 });
 
-async function openMountedPage(t, { store, mode = "screen", themeName = "dark", viewport = { width: 1440, height: 900 }, compact = false, workspace, params = {}, square = false, reducedMotion = "reduce" }) {
+async function openMountedPage(t, { store, locale = "zh-CN", mode = "screen", themeName = "dark", viewport = { width: 1440, height: 900 }, compact = false, workspace, params = {}, square = false, reducedMotion = "reduce" }) {
   const page = await browser.newPage({
     viewport,
     deviceScaleFactor: 2,
@@ -498,7 +498,7 @@ async function openMountedPage(t, { store, mode = "screen", themeName = "dark", 
     route.request().url() === ENTRY_URL
       ? route.fulfill({
           contentType: "text/html; charset=utf-8",
-          body: `<!doctype html><html lang="zh-CN"><head><meta charset="utf-8"><style>
+          body: `<!doctype html><html lang="${locale}"><head><meta charset="utf-8"><style>
             * { box-sizing: border-box; }
             html, body, #root { margin: 0; padding: 0; width: 100%; height: 100%; overflow: hidden; }
             body { font-family: "Segoe UI", "Microsoft YaHei", -apple-system, sans-serif; -webkit-font-smoothing: antialiased; }
@@ -514,9 +514,9 @@ async function openMountedPage(t, { store, mode = "screen", themeName = "dark", 
   );
 
   await page.goto(ENTRY_URL);
-  await page.evaluate(() => {
+  await page.evaluate((locale) => {
     window.__moonphaseHost = {
-      locale: "zh-CN",
+      locale,
       settings: {
         defaultHorizon: "90d",
         stagnantDays: 14,
@@ -535,13 +535,13 @@ async function openMountedPage(t, { store, mode = "screen", themeName = "dark", 
           id: "ws-moonphase",
           projectId: "proj-moonphase",
           projectDisplayName: "月相仪 · Moonphase",
-          projectRootPath: "C:\\_MY_WORK\\paseo-moonphase",
-          directory: "C:\\_MY_WORK\\paseo-moonphase",
+          projectRootPath: "C:\\ExampleProjects\\paseo-moonphase",
+          directory: "C:\\ExampleProjects\\paseo-moonphase",
           name: "main",
         },
       ],
     };
-  });
+  }, locale);
   if (workspace) await page.evaluate(ws => { window.__moonphaseHost.workspaces[0] = ws; }, workspace);
   await page.addScriptTag({ content: harnessCode });
   await page.evaluate(
@@ -658,8 +658,13 @@ async function assertStaticAlignment(page) {
       const rowMetas = Array.from(document.querySelectorAll('[data-testid^="row-meta-"]'));
       for (const el of rowHeads.slice(0, 6)) {
         const r = el.getBoundingClientRect();
+        const title = el.querySelector(":scope > span").getBoundingClientRect();
+        close(title.right, r.right, 0.5, "project title fills row");
         close(r.left, tabBar.left, 1.5, `${el.getAttribute("data-testid")}.left vs tabBar.left`);
         close(r.right, tabBar.right, 1.5, `${el.getAttribute("data-testid")}.right vs tabBar.right`);
+      }
+      for (const date of document.querySelectorAll('[data-testid^="row-date-"]')) {
+        close(date.getBoundingClientRect().right, tabBar.right, 1.5, "project date vs tabBar.right");
       }
       for (const el of rowMetas.slice(0, 6)) {
         const r = el.getBoundingClientRect();
@@ -791,13 +796,76 @@ async function verifyReader(page, name) {
   await assertZeroOverflowAndNoOutline(page);
 }
 
+test("Store previews use synthetic projects and the selected host language", async t => {
+  const store = new MoonphaseStore(join(tmpDir, "english.json"), () => FIXED_NOW);
+  const zh = seedSyntheticStore(join(tmpDir, "chinese.json"));
+  t.after(() => { store.dispose(); zh.store.dispose(); });
+  const { project } = store.upsertProject({
+    name: "Night sky atlas", tracked: true, targetDate: "2027-01-15",
+    summary: "An offline field guide for finding constellations from a campsite.",
+  });
+  for (const [date, title, progressAfter] of [
+    ["08-18", "Mapped the first 12 constellations", 12],
+    ["09-26", "Saved star charts for offline use", 38],
+    ["10-04", "Verified downloads on slow connections", 44],
+    ["11-08", "Added a calendar for meteor showers", 56],
+    ["11-21", "Added a red night mode for field use", 62],
+    ["12-09", "Checked labels against the winter sky", 70],
+    ["12-16", "Tested the field guide on a phone", 78],
+  ]) store.logProgress({
+    projectId: project.id, title, kind: "checkpoint", progressAfter,
+    occurredAt: "2026-" + date + "T15:00:00Z",
+    detail: progressAfter === 78 ? "The guide now fits on a narrow screen without horizontal scrolling." : undefined,
+  });
+  for (const title of ["Star charts", "Offline access", "Night mode", "Winter field test"]) {
+    store.upsertMilestone({ projectId: project.id, title, logOnComplete: false,
+      status: title === "Winter field test" ? "in_progress" : "done" });
+  }
+  for (const [name, title, progressAfter] of [
+    ["Storyboard editor", "Synced audio with the preview", 52],
+    ["Sound library", "Imported the first recordings", 28],
+    ["Research archive", "Indexed field notes", 35],
+    ["Reading theme", "Released the first version", 100],
+  ]) {
+    const item = store.upsertProject({ name, tracked: true });
+    store.logProgress({ projectId: item.project.id, title, kind: "checkpoint", progressAfter,
+      occurredAt: "2026-12-10T10:00:00Z" });
+  }
+  const viewport = { width: 1220, height: 700 };
+  const page = await openMountedPage(t, { store, locale: "en", viewport, params: { projectId: project.id } });
+  await page.getByText("Timeline", { exact: true }).waitFor();
+  await page.getByText("Tested the field guide on a phone", { exact: true }).first().waitFor();
+  assert.doesNotMatch(await page.locator("body").innerText(), /\p{Script=Han}/u);
+  if (process.env.MOONPHASE_STORE_MEDIA !== "1") return;
+  const capture = async (target, file) => {
+    await target.mouse.move(0, 0);
+    await target.screenshot({ path: join(root, "docs/preview", file), animations: "disabled" });
+  };
+  await capture(page, "overview-en.png");
+  const dark = await openMountedPage(t, { store: zh.store, viewport, params: { projectId: zh.pMoon.id } });
+  await dark.getByTestId("history-" + zh.pMoon.id).waitFor();
+  await capture(dark, "overview.png");
+  const light = await openMountedPage(t, { store: zh.store, themeName: "light", viewport, params: { projectId: zh.pTheme.id } });
+  await light.getByTestId("history-" + zh.pTheme.id).waitFor();
+  await capture(light, "completed.png");
+  const { MOONPHASE_SVG_ICON } = await import(repoUrl("client/icons.ts"));
+  const icon = await browser.newPage({ viewport: { width: 256, height: 256 }, offline: true });
+  try {
+    await icon.setContent(`<body style="margin:0;background:#1c1e23;color:#d4b5f5">${MOONPHASE_SVG_ICON.svg}</body>`);
+    await capture(icon, "icon.png");
+  } finally {
+    await icon.close();
+  }
+});
+
 test("Read-only overview and workspace follow store events without user input", async t => {
   const { store, pMoon, pTheme } = seedSyntheticStore(join(tmpDir, "seeded.json"));
   const initial = store.snapshot();
   const page = await openMountedPage(t, { store });
   const row = page.getByTestId("project-row-" + pMoon.id);
   await row.waitFor();
-  assert.match(await row.innerText(), /78%/);
+  assert.doesNotMatch(await row.innerText(), /\d+%/);
+  assert.match(await page.getByTestId("hero-header").innerText(), /78%/);
   // Default tab shows only in-progress projects (4); completed projects (2) are in the Completed tab.
   assert.equal(await page.getByTestId("tab-active").getAttribute("aria-selected"), "true");
   assert.equal(await page.getByTestId("tab-completed").getAttribute("aria-selected"), "false");
@@ -807,6 +875,7 @@ test("Read-only overview and workspace follow store events without user input", 
   assert.equal(await page.getByTestId("tab-completed").getAttribute("aria-selected"), "true");
   assert.equal(await page.locator('[data-testid^="project-row-"]').count(), 2);
   await page.getByTestId("project-row-" + pTheme.id).waitFor();
+  assert.doesNotMatch(await page.getByTestId("project-row-" + pTheme.id).innerText(), /100%/);
   await page.getByTestId("tab-active").click();
   await row.waitFor();
 
@@ -817,8 +886,9 @@ test("Read-only overview and workspace follow store events without user input", 
 
   store.logProgress({ projectId: pMoon.id, title: "项目进度现在会自动更新", progressAfter: 85, source: "agent" });
   for (const surface of [page, panel]) {
-    await surface.getByText("85%").first().waitFor({timeout: 4000});
-    assert.match(await surface.locator("body").innerText(), /项目进度现在会自动更新/);
+    await surface.getByTestId("hero-header").getByText("85%").waitFor({timeout: 4000});
+    await surface.locator('[data-testid^="tl-summary-"]').filter({ hasText: "项目进度现在会自动更新" })
+      .getByText("85%").waitFor({timeout: 4000});
   }
   const updated = store.snapshot();
   await row.press("Enter");
@@ -834,13 +904,15 @@ test("Read-only overview and workspace follow store events without user input", 
     window.notifyUpdate({type:"updated", seq:900});
   });
   await page.getByText(/暂时无法更新/).waitFor({timeout: 4000});
-  assert.match(await row.innerText(), /85%/);
+  assert.match(await row.innerText(), /项目进度现在会自动更新/);
+  assert.doesNotMatch(await row.innerText(), /\d+%/);
   await page.evaluate(() => {
     window.reconnect();
     window.notifyUpdate({type:"connected", seq:901});
   });
   await page.getByText(/暂时无法更新/).waitFor({state:"hidden", timeout: 4000});
-  assert.match(await row.innerText(), /85%/);
+  assert.match(await row.innerText(), /项目进度现在会自动更新/);
+  assert.doesNotMatch(await row.innerText(), /\d+%/);
   const empty = new MoonphaseStore(join(tmpDir, "empty.json"));
   const blank = await openMountedPage(t, { store: empty, viewport: {width: 900, height: 540} });
   await blank.getByTestId("moonphase-empty-state").waitFor();
@@ -1096,7 +1168,41 @@ test("Long timelines retain the current project across background updates and se
   assert.equal(await page.getByTestId("history-"+project.id).count(),1);
 });
 
-test("Timeline and compact plan support symmetrical expand and collapse animations and keep meaningful statuses", async t => {
+test("Project rows show each status once and keep specific updates", async t => {
+  const store = new MoonphaseStore(join(tmpDir, "row-status.json"));
+  t.after(() => store.dispose());
+  const cases = [
+    ["天文观测站夜间自动校准与星图拼接工具", "", "完成首轮校准", { title: "完成首轮校准", progressAfter: 75 }],
+    ["星图编辑器", "有动态", "新增图层预览", { title: "feat: 新增图层预览", source: "git" }],
+    ["systemautorun", "有动态", "", { title: "代码推进（2 次提交）：chore: tidy config", source: "git" }],
+    ["shadowstarter", "有动态", "", { title: "有动态" }],
+    ["发布工具", "遇到困难", "", { title: "遇到困难", kind: "blocker" }],
+    ["签名服务", "遇到困难", "缺少签名证书", { title: "遇到困难：缺少签名证书", kind: "blocker", progressAfter: 50 }],
+    ["旧版客户端", "已暂停", "", { title: "已暂停", phaseAfter: "waning" }],
+    ["观测日志", "暂无记录", "", null],
+  ];
+  const rows = cases.map(([name, status, summary, entry], index) => {
+    const { project } = store.upsertProject({ name, tracked: true, summary: entry ? "" : status });
+    if (entry) store.logProgress({
+      projectId: project.id, ...entry, occurredAt: new Date(FIXED_NOW.getTime() - index * 60000).toISOString(),
+    });
+    return { id: project.id, expected: name + summary + status, date: entry ? "今天" : "" };
+  });
+
+  for (const [size, width, height] of [["wide", 1200, 850], ["narrow", 390, 844]]) {
+    for (const themeName of ["dark", "light"]) {
+      const page = await openMountedPage(t, { store, themeName, viewport: { width, height } });
+      for (const { id, expected, date } of rows) {
+        const row = page.getByTestId("project-row-" + id);
+        assert.equal((await row.innerText()).replace(/\s/g, ""), expected + date);
+        assert.deepEqual(await page.getByTestId("row-date-" + id).allInnerTexts(), date ? [date] : []);
+      }
+      await verifyReader(page, `row-status-${size}-${themeName}`);
+    }
+  }
+});
+
+test("Timeline disclosures run once and keep meaningful statuses", async t => {
   const { store, pMoon } = seedSyntheticStore(join(tmpDir, "motion.json"));
   // Add an activity-only project ("有动态") to verify meaningful status text is preserved without phase names
   const { project: pAct } = store.upsertProject({
@@ -1144,138 +1250,150 @@ test("Timeline and compact plan support symmetrical expand and collapse animatio
   await page.getByText("取消", { exact: true }).click();
   await page.getByTestId("history-" + pMoon.id).waitFor();
 
-  // Verify symmetrical expand AND collapse animation on first expandable timeline row
-  const event = page.locator('[data-testid^="event-"]').first();
-  const eventId = (await event.getAttribute("data-testid")).replace(/^event-/, "");
-  const detailSel = `[data-testid="tl-detail-${eventId}"]`;
-  const chevronSel = `[data-testid="tl-chevron-${eventId}"]`;
-  const collapsedRowHeight = (await event.boundingBox()).height;
+  await checkDisclosure(page, "timeline");
+});
 
-  // Expand: capture mid-flight transition style & height
-  await event.click();
-  await page.waitForSelector(detailSel);
-  const expandMid = await page.evaluate((sel) => {
-    return new Promise((resolve) => {
-      const samples = [];
-      const start = performance.now();
-      function tick() {
-        const el = document.querySelector(sel);
-        if (el) {
-          const cs = getComputedStyle(el);
-          samples.push({
-            t: Math.round(performance.now() - start),
-            h: el.getBoundingClientRect().height,
-            dur: cs.transitionDuration,
-            timing: cs.transitionTimingFunction,
-            prop: cs.transitionProperty,
+// Observe the whole panel for longer than the original 200ms + host replay.
+// Looking only at the detail misses a second drawer after the detail disappears.
+async function traceToggle(trigger, ids) {
+  await trigger.evaluate((button, { panel, detail, chevron }) => {
+    const byId = id => document.querySelector('[data-testid="' + id + '"]');
+    const container = byId(panel);
+    const node = byId(detail);
+    const arrow = byId(chevron);
+    window.toggleTrace = new Promise(resolve => {
+      button.addEventListener("click", () => {
+        const start = performance.now();
+        const events = [];
+        const frames = [];
+        const controller = new AbortController();
+        for (const type of ["transitionrun", "transitionend", "transitioncancel"]) {
+          container.addEventListener(type, e => {
+            if (e.target === node || (e.target === arrow && e.propertyName === "transform")) {
+              events.push([e.type, e.propertyName]);
+            }
+          }, { signal: controller.signal });
+        }
+        function sample() {
+          const elapsed = performance.now() - start;
+          frames.push({
+            h: container.getBoundingClientRect().height,
+            opacity: node ? Number(getComputedStyle(node).opacity) : 0,
+          });
+          if (elapsed < 540) return requestAnimationFrame(sample);
+          controller.abort();
+          resolve({
+            frames, events,
+            stable: Boolean(node && node === byId(detail)),
+            hidden: node && getComputedStyle(node).visibility === "hidden",
           });
         }
-        if (performance.now() - start < 140) requestAnimationFrame(tick);
-        else resolve(samples);
-      }
-      requestAnimationFrame(tick);
+        sample();
+      }, { once: true, capture: true });
     });
-  }, detailSel);
-  await page.waitForTimeout(220);
-  const fullDetailHeight = await page.locator(detailSel).evaluate((el) => el.getBoundingClientRect().height);
-  assert.ok(fullDetailHeight > 16, `Expected expanded detail height > 16, got ${fullDetailHeight}`);
-  const expandAnimated = expandMid.find((s) => s.dur.includes("0.2s"));
-  assert.ok(expandAnimated, `Expected 200ms expand transition, samples: ${JSON.stringify(expandMid)}`);
-  assert.equal(expandAnimated.timing, "cubic-bezier(0.4, 0, 0.2, 1)");
-  assert.ok(
-    expandMid.some((s) => s.h > 0 && s.h < fullDetailHeight - 0.5),
-    `Expected intermediate expand height between 0 and ${fullDetailHeight}, samples: ${JSON.stringify(expandMid)}`,
-  );
+  }, ids);
+  await trigger.click({ position: { x: 32, y: 16 } });
+  return trigger.page().evaluate(() => window.toggleTrace);
+}
 
-  // Verify chevron transition & rotated state
-  const chevronExpanded = await page.locator(chevronSel).evaluate((el) => {
+async function checkDisclosure(page, kind) {
+  const plan = kind === "plan";
+  const trigger = plan ? page.getByTestId("steps-toggle") : page.locator('[data-testid^="event-"]').first();
+  const id = await trigger.getAttribute("data-testid");
+  const ids = plan
+    ? { panel: "steps-panel", detail: "steps-collapsible", chevron: "steps-chevron" }
+    : { panel: id, detail: id.replace("event-", "tl-detail-"), chevron: id.replace("event-", "tl-chevron-") };
+  const detail = page.getByTestId(ids.detail);
+  const panel = page.getByTestId(ids.panel);
+  const closed = (await panel.boundingBox()).height;
+  const expand = await traceToggle(trigger, ids);
+  const full = (await panel.boundingBox()).height;
+  assert.ok(full > closed + 16);
+  const timing = await detail.evaluate(el => {
     const cs = getComputedStyle(el);
-    return { transform: cs.transform, dur: cs.transitionDuration, timing: cs.transitionTimingFunction };
+    return [cs.transitionDuration, cs.transitionTimingFunction];
   });
-  assert.ok(chevronExpanded.dur.includes("0.2s"), `Expected chevron 200ms transition: ${JSON.stringify(chevronExpanded)}`);
-  assert.notEqual(chevronExpanded.transform, "none", "Expanded chevron should be rotated 90deg");
+  assert.deepEqual(timing, ["0.2s", "cubic-bezier(0.4, 0, 0.2, 1)"]);
+  const collapse = await traceToggle(trigger, ids);
+  if (!plan) {
+    const clamp = await trigger.locator('[data-testid^="tl-title-"]').evaluate(el => getComputedStyle(el).webkitLineClamp);
+    assert.equal(clamp, "2", "restore the two-line ellipsis after collapsing");
+  }
+  for (const [trace, direction] of [[expand, 1], [collapse, -1]]) {
+    const { frames, events } = trace;
+    const label = kind + (direction === 1 ? " expand" : " collapse");
+    assert.ok(trace.stable, label + " must not add/remove a panel that host motion can replay");
+    assert.equal(trace.hidden, direction === -1);
+    for (const property of ["grid-template-rows", "opacity", "transform"]) {
+      assert.deepEqual(events.filter(e => e[1] === property).map(e => e[0]),
+        ["transitionrun", "transitionend"], label + " " + property);
+    }
+    for (const [i, frame] of frames.entries()) {
+      if (i) assert.ok((frame.h - frames[i - 1].h) * direction >= -0.5, label + " reversed at frame " + i);
+      // Also catches an early title clamp or an opacity jump before height starts moving.
+      assert.ok(Math.abs(frame.h - (closed + frame.opacity * (full - closed))) < 1.5,
+        label + " out of sync at " + JSON.stringify(frame));
+    }
+    assert.equal(frames.at(-1).h, direction === 1 ? full : closed);
+  }
 
-  // Collapse: capture mid-flight transition style & height to prove symmetrical collapse animation
-  await event.click();
-  const collapseMid = await page.evaluate((sel) => {
-    return new Promise((resolve) => {
-      const samples = [];
-      const start = performance.now();
-      function tick() {
-        const el = document.querySelector(sel);
-        if (el) {
-          const cs = getComputedStyle(el);
-          samples.push({
-            t: Math.round(performance.now() - start),
-            h: el.getBoundingClientRect().height,
-            dur: cs.transitionDuration,
-            timing: cs.transitionTimingFunction,
-          });
-        }
-        if (performance.now() - start < 160) requestAnimationFrame(tick);
-        else resolve(samples);
+  // Seek each in-flight transition before reversing it. This exercises intermediate
+  // geometry even when a busy browser skips an entire 200ms between painted frames.
+  const samples = await trigger.evaluate(async (button, detailId) => {
+    const body = document.querySelector('[data-testid="' + detailId + '"]');
+    const heights = [body.getBoundingClientRect().height];
+    for (let i = 0; i < 3; i++) {
+      button.click();
+      await Promise.resolve();
+      for (const animation of body.getAnimations()) {
+        animation.currentTime = animation.effect.getTiming().duration / 2;
       }
-      requestAnimationFrame(tick);
-    });
-  }, detailSel);
-  const collapseAnimated = collapseMid.find((s) => s.dur.includes("0.2s"));
-  assert.ok(collapseAnimated, `Expected 200ms collapse transition, samples: ${JSON.stringify(collapseMid)}`);
-  assert.equal(collapseAnimated.timing, expandAnimated.timing, "Collapse easing must match expand easing");
-  assert.ok(
-    collapseMid.some((s) => s.h > 0.5 && s.h < fullDetailHeight - 0.5),
-    `Expected intermediate collapse height between 0 and ${fullDetailHeight}, samples: ${JSON.stringify(collapseMid)}`,
-  );
+      heights.push(body.getBoundingClientRect().height);
+    }
+    return heights;
+  }, ids.detail);
+  const [zero, opening, closing, reopening] = samples;
+  assert.ok(zero === 0 && opening > closing && closing > 0 && reopening > closing,
+    "expect continuous mid-flight reversals, got " + samples);
+  await panel.evaluate(el => Promise.all(el.getAnimations({ subtree: true }).map(a => a.finished)));
+  assert.equal(await trigger.getAttribute("aria-expanded"), "true");
+  assert.equal((await panel.boundingBox()).height, full, "last click must win");
+  await trigger.click({ position: { x: 32, y: 16 } });
+  await detail.waitFor({ state: "hidden" });
+  assert.equal((await panel.boundingBox()).height, closed);
+}
 
-  // After collapse finishes, detail unmounts and row returns to original height
-  await page.locator(detailSel).waitFor({ state: "detached", timeout: 1000 });
-  const restoredRowHeight = (await event.boundingBox()).height;
-  assert.ok(Math.abs(restoredRowHeight - collapsedRowHeight) < 1, `Row height should restore (${collapsedRowHeight} vs ${restoredRowHeight})`);
-
-  // Rapid reversal mid-collapse: expand -> settle -> collapse -> immediately re-open mid-flight -> settles open
-  await event.click();
-  await page.waitForTimeout(280);
-  await event.click();
-  await page.waitForTimeout(80);
-  await event.click();
-  await page.waitForTimeout(280);
-  assert.equal(await page.locator(detailSel).count(), 1, "Rapid reversal mid-collapse must stay open");
-  assert.equal(await event.getAttribute("aria-expanded"), "true");
-
-  // Also test compact plan (Steps) symmetrical expand & collapse animation
-  const mobile = await openMountedPage(t, {
-    store,
-    themeName: "light",
-    viewport: { width: 390, height: 844 },
-    compact: true,
-    reducedMotion: "no-preference",
+test("Compact and workspace disclosures run once, including long titles and reduced motion", async t => {
+  const { store, pMoon } = seedSyntheticStore(join(tmpDir, "workspace-motion.json"));
+  store.logProgress({
+    projectId: pMoon.id,
+    title: "验证长标题收起时不会跳动，连续多行文字覆盖时间线详情展开收起过程，箭头和全文一起平滑移动。".repeat(2),
+    detail: "保持每一行的高度平稳，直到动画结束。",
+    occurredAt: "2026-12-17T09:15:00Z",
   });
-  await mobile.getByTestId("project-row-" + pMoon.id).click();
-  await mobile.getByTestId("steps-toggle").waitFor();
-  await mobile.getByTestId("steps-toggle").click();
-  await mobile.getByTestId("steps-collapsible").waitFor();
-  await mobile.waitForTimeout(280);
-  const fullStepsH = await mobile.getByTestId("steps-collapsible").evaluate((el) => el.getBoundingClientRect().height);
-  assert.ok(fullStepsH > 40);
-  await mobile.getByTestId("steps-toggle").click();
-  const stepsCollapseMid = await mobile.evaluate(() => {
-    return new Promise((resolve) => {
-      const samples = [];
-      const start = performance.now();
-      function tick() {
-        const el = document.querySelector('[data-testid="steps-collapsible"]');
-        if (el) {
-          const cs = getComputedStyle(el);
-          samples.push({ h: el.getBoundingClientRect().height, dur: cs.transitionDuration });
+  for (const mode of ["screen", "workspace-panel"]) {
+    const page = await openMountedPage(t, {
+      store, mode, compact: true, viewport: { width: 390, height: 844 }, reducedMotion: "no-preference",
+    });
+    if (mode === "screen") await page.getByTestId("project-row-" + pMoon.id).click();
+    await checkDisclosure(page, "plan");
+    await checkDisclosure(page, "timeline");
+
+    await page.emulateMedia({ reducedMotion: "reduce" });
+    for (const button of [page.getByTestId("steps-toggle"), page.locator('[data-testid^="event-"]').first()]) {
+      const result = await button.evaluate(async el => {
+        const panel = el.dataset.testid === "steps-toggle" ? el.parentElement : el;
+        const states = [];
+        for (let i = 0; i < 2; i++) {
+          el.click();
+          await new Promise(resolve => requestAnimationFrame(resolve));
+          const body = panel.querySelector('[data-testid="steps-collapsible"], [data-testid^="tl-detail-"]');
+          states.push([body.getBoundingClientRect().height > 0, panel.getAnimations({ subtree: true })
+            .some(a => ["grid-template-rows", "height", "opacity", "transform"].includes(a.transitionProperty))]);
         }
-        if (performance.now() - start < 160) requestAnimationFrame(tick);
-        else resolve(samples);
-      }
-      requestAnimationFrame(tick);
-    });
-  });
-  assert.ok(
-    stepsCollapseMid.some((s) => s.dur.includes("0.2s") && s.h > 0.5 && s.h < fullStepsH - 0.5),
-    `Expected compact steps collapse animation, samples: ${JSON.stringify(stepsCollapseMid)}`,
-  );
-  await mobile.getByTestId("steps-collapsible").waitFor({ state: "detached", timeout: 1000 });
+        return states;
+      });
+      assert.deepEqual(result, [[true, false], [false, false]]);
+    }
+  }
 });

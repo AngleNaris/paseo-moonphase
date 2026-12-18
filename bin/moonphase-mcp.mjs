@@ -14,7 +14,7 @@ import {
   upsertProjectAction,
 } from "./store-bridge.mjs";
 
-const SERVER_INFO = { name: "paseo-moonphase", version: "0.3.0" };
+const SERVER_INFO = { name: "paseo-moonphase", version: "0.3.1" };
 const storePath = resolveStorePath(process.env.MOONPHASE_STORE_PATH);
 
 const TOOLS = [

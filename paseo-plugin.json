@@ -2,10 +2,13 @@
   "id": "paseo-moonphase",
   "name": "Moonphase",
   "description": "Choose projects to follow in Paseo and browse each project's timeline and plan.",
+  "icon": "docs/preview/icon.png",
+  "media": ["docs/preview/overview-en.png"],
   "translations": {
     "zh-CN": {
       "name": "月相仪",
-      "description": "选择要跟踪的项目，按项目查看进度、时间线和计划。"
+      "description": "选择要跟踪的项目，按项目查看进度、时间线和计划。",
+      "media": ["docs/preview/overview.png", "docs/preview/completed.png"]
     }
   },
   "requirements": {

@@ -160,7 +160,7 @@ test("turn signal extractor, proposal inbox review, dismissal suppression, and e
   const dir = mkdtempSync(join(tmpdir(), "moonphase-prop-"));
   try {
     const store = new MoonphaseStore(join(dir, "store.json"));
-    const { project } = store.upsertProject({ name: "MoonTest", tracked: true, rootPath: "C:\\_MY_WORK\\MoonTest" });
+    const { project } = store.upsertProject({ name: "MoonTest", tracked: true, rootPath: "C:\\ExampleProjects\\MoonTest" });
 
     const p1 = store.proposeProgress({
       projectId: project.id,
@@ -317,6 +317,15 @@ test("scheduler enforces 7-day per-project reminder cooldown and respects disabl
     assert.ok(mcpFallback?.mcpServers?.moonphase);
     assert.equal(mcpFallback.mcpServers.moonphase.type, "stdio");
     assert.match(mcpFallback.mcpServers.moonphase.args[0], /moonphase-mcp\.mjs$/);
+    const restricted = await hooks.get("agent.open.before")({
+      request: {
+        ...mcpFallback,
+        mcpServers: {},
+        appendSystemPrompt: [],
+        capabilities: { ...mcpFallback.capabilities, disabledTools: ["moonphase_log_progress"] },
+      },
+    });
+    assert.equal(restricted, undefined, "stdio fallback must not restore a disabled tool");
     cleanup();
   } finally {
     if (prevHome === undefined) delete process.env.PASEO_HOME;

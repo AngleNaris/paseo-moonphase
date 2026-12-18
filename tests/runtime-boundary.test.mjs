@@ -55,6 +55,11 @@ test("manifest and OVERVIEW files follow Paseo publishing contract", () => {
   assert.equal(manifest.id, "paseo-moonphase");
   assert.ok(manifest.name && manifest.description);
   assert.ok(manifest.translations?.["zh-CN"]?.name);
+  assert.ok(manifest.media?.length && manifest.translations["zh-CN"].media?.length);
+  for (const path of [manifest.icon, ...manifest.media, ...manifest.translations["zh-CN"].media]) {
+    assert.match(path, /^docs\/preview\/[\w-]+\.png$/);
+    assert.equal(readFileSync(join(root, path)).subarray(1, 4).toString(), "PNG");
+  }
   assert.match(manifest.requirements?.paseo ?? "", /^>=\d+\.\d+\.\d+/);
 
   for (const doc of ["OVERVIEW.md", "OVERVIEW.zh-CN.md"]) {

@@ -105,7 +105,7 @@ test("MoonphaseStore persists atomically, survives cold reload, derives mileston
       tracked: true,
       summary: "跨项目长期进度观测",
       progressMode: "milestones",
-      rootPath: "C:\\_MY_WORK\\paseo-moonphase",
+      rootPath: "C:\\ExampleProjects\\paseo-moonphase",
     });
     assert.equal(project.phase, "new_moon");
     assert.equal(project.progress, 0);
@@ -135,7 +135,7 @@ test("MoonphaseStore persists atomically, survives cold reload, derives mileston
     assert.equal(logged.project.phase, "waxing_gibbous");
     assert.equal(logged.entry.progressDelta, 22);
 
-    assert.equal(store.recordActivityPulse({ rootPath: "C:\\_MY_WORK\\paseo-moonphase\\sub" }, "turn"), true);
+    assert.equal(store.recordActivityPulse({ rootPath: "C:\\ExampleProjects\\paseo-moonphase\\sub" }, "turn"), true);
     assert.equal(store.snapshot().pulses.length, 1);
     assert.equal(store.snapshot().pulses[0].turns, 1);
 

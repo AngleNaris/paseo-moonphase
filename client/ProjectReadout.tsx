@@ -1,26 +1,26 @@
 import type { PluginScreenProps } from "@getpaseo/plugin/client";
 import { Icon } from "@getpaseo/plugin/client/ui";
-import { useEffect, useRef, useState, type ComponentProps, type ReactNode } from "react";
+import { useState, type ComponentProps, type ReactNode } from "react";
 import { Pressable, Text, TextInput, View, type ViewStyle } from "react-native";
 import type { MoonProgressEntry } from "../shared/contracts";
 import { MOON_PHASE_META } from "../shared/moonphase";
 import { EVENT_NODE_ICONS, PHASE_DIAL_ICONS } from "./icons";
 import { groups, readableStep, readableUpdate, shortDate, type Progress } from "./progress";
 import {
-  COLLAPSE_DURATION_MS,
   isDarkColor,
   NO_OUTLINE_WEB,
-  prefersReducedMotion,
-  scheduleAfterPaint,
   TABULAR_NUMS,
+  useReducedMotion,
   WEB_CURSOR_POINTER,
   WEB_TRANSITION_FAST,
   webChevronTransition,
-  webCollapseTransition,
+  webCollapseStyle,
+  webTitleStyle,
   withAlpha,
 } from "./web";
 
 const PANEL_HEADER_HEIGHT = 41;
+const TITLE_LINE_HEIGHT = 19;
 
 export type Colors = PluginScreenProps["theme"]["colors"];
 export type FontSizes = PluginScreenProps["theme"]["fontSize"];
@@ -303,165 +303,37 @@ export function Search({
   );
 }
 
-type CollapsePhase =
-  | "closed"
-  | "entering-measure"
-  | "entering"
-  | "open"
-  | "leaving-prepare"
-  | "leaving";
+type DisclosureProps = { open: boolean; reduce: boolean; testID: string };
 
 function Collapsible({
   open,
+  reduce,
   testID,
   children,
-}: {
-  open: boolean;
-  testID?: string;
-  children: ReactNode;
-}) {
-  const [phase, setPhase] = useState<CollapsePhase>(() => (open ? "open" : "closed"));
-  const [height, setHeight] = useState(0);
-  const [measured, setMeasured] = useState(0);
-  const phaseRef = useRef<CollapsePhase>(phase);
-  const measuredRef = useRef(0);
-  const timerRef = useRef<ReturnType<typeof setTimeout> | null>(null);
-  const rafCancelRef = useRef<(() => void) | null>(null);
-  phaseRef.current = phase;
+}: DisclosureProps & { children: ReactNode }) {
+  const style = webCollapseStyle(open, reduce);
+  if (!style && !open) return null;
 
-  const clearPending = () => {
-    if (timerRef.current) {
-      clearTimeout(timerRef.current);
-      timerRef.current = null;
-    }
-    if (rafCancelRef.current) {
-      rafCancelRef.current();
-      rafCancelRef.current = null;
-    }
-  };
-
-  useEffect(() => () => clearPending(), []);
-
-  useEffect(() => {
-    clearPending();
-    if (prefersReducedMotion()) {
-      setPhase(open ? "open" : "closed");
-      return;
-    }
-    const prev = phaseRef.current;
-    if (open) {
-      if (prev === "open" || prev === "entering") return;
-      if (prev === "leaving-prepare") {
-        setPhase("open");
-        return;
-      }
-      if (prev === "leaving" && measuredRef.current > 0) {
-        setHeight(measuredRef.current);
-        setPhase("entering");
-        return;
-      }
-      setHeight(0);
-      setPhase("entering-measure");
-    } else {
-      if (prev === "closed" || prev === "leaving") return;
-      if (prev === "entering-measure") {
-        setPhase("closed");
-        return;
-      }
-      if (prev === "entering") {
-        setHeight(0);
-        setPhase("leaving");
-        return;
-      }
-      if (measuredRef.current > 0) {
-        setHeight(measuredRef.current);
-        setPhase("leaving-prepare");
-      } else {
-        setPhase("closed");
-      }
-    }
-  }, [open]);
-
-  useEffect(() => {
-    clearPending();
-    if (phase === "entering-measure" && measuredRef.current > 0) {
-      const target = measuredRef.current;
-      rafCancelRef.current = scheduleAfterPaint(() => {
-        rafCancelRef.current = null;
-        setHeight(target);
-        setPhase("entering");
-      });
-    } else if (phase === "entering") {
-      timerRef.current = setTimeout(() => {
-        timerRef.current = null;
-        setPhase("open");
-      }, COLLAPSE_DURATION_MS + 20);
-    } else if (phase === "leaving-prepare") {
-      rafCancelRef.current = scheduleAfterPaint(() => {
-        rafCancelRef.current = null;
-        setHeight(0);
-        setPhase("leaving");
-      });
-    } else if (phase === "leaving") {
-      timerRef.current = setTimeout(() => {
-        timerRef.current = null;
-        setPhase("closed");
-      }, COLLAPSE_DURATION_MS + 20);
-    }
-    return () => clearPending();
-  }, [phase, measured]);
-
-  if (phase === "closed") return null;
-
-  const isTransitioning = phase === "entering" || phase === "leaving";
-  const isMeasuredBox = phase !== "open";
-  const opacity = phase === "entering" || phase === "open" ? 1 : 0;
-
+  // Keep the same Web nodes at both endpoints. Host motion observers can animate
+  // a clone of a removed panel, even when it has already shrunk to zero.
   return (
-    <View
-      testID={testID}
-      style={[
-        isTransitioning ? webCollapseTransition(false) : undefined,
-        {
-          ...(isMeasuredBox ? { height, overflow: "hidden" } : {}),
-          opacity,
-        },
-      ]}
-    >
-      <View
-        testID={phase === "open" && testID ? `${testID}-settled` : undefined}
-        style={{ flexShrink: 0 }}
-        onLayout={(e) => {
-          const next = Math.ceil(e.nativeEvent.layout.height);
-          if (next <= 0) return;
-          measuredRef.current = next;
-          if (phaseRef.current === "entering-measure" && next !== measured) {
-            setMeasured(next);
-          } else if (phaseRef.current === "entering" && next !== height) {
-            setHeight(next);
-          }
-        }}
-      >
-        {children}
-      </View>
+    <View testID={testID} style={style} aria-hidden={!open} pointerEvents={open ? "auto" : "none"}>
+      <View style={{ minHeight: 0, overflow: "hidden" }}>{children}</View>
     </View>
   );
 }
 
 function ExpandChevron({
   open,
+  reduce,
   color,
   testID,
-}: {
-  open: boolean;
-  color: string;
-  testID?: string;
-}) {
+}: DisclosureProps & { color: string }) {
   return (
     <View
       testID={testID}
       style={[
-        webChevronTransition(),
+        webChevronTransition(reduce),
         {
           width: 16,
           height: 16,
@@ -552,7 +424,9 @@ function EventRow({
   last,
   reserveChevron,
   index,
+  reduce,
 }: Omit<Props, "item"> & {
+  reduce: boolean;
   entry: MoonProgressEntry;
   date: boolean;
   first: boolean;
@@ -579,6 +453,7 @@ function EventRow({
   const meta = { fontSize: t.xs, lineHeight: 16, color: c.foregroundMuted };
   const axisLine = withAlpha(c.border, dark ? 0.9 : 0.85);
   const expandable = extra.length > 0;
+  const titleStyle = expandable ? webTitleStyle(open, reduce, TITLE_LINE_HEIGHT) : undefined;
   const dividerColor = open
     ? withAlpha(accent, dark ? 0.34 : 0.28)
     : withAlpha(c.border, dark ? 0.48 : 0.62);
@@ -683,8 +558,11 @@ function EventRow({
             </View>
             <Text
               testID={"tl-title-" + entry.id}
-              numberOfLines={expandable && !open ? 2 : undefined}
-              style={{ fontSize: t.base - 0.5, color: c.foreground, lineHeight: 19 }}
+              numberOfLines={expandable && !open && !titleStyle ? 2 : undefined}
+              style={[
+                { fontSize: t.base - 0.5, color: c.foreground, lineHeight: TITLE_LINE_HEIGHT },
+                titleStyle,
+              ]}
             >
               {title}
             </Text>
@@ -722,6 +600,7 @@ function EventRow({
                   {expandable && (
                     <ExpandChevron
                       open={open}
+                      reduce={reduce}
                       color={open ? accent : c.foregroundMuted}
                       testID={"tl-chevron-" + entry.id}
                     />
@@ -732,7 +611,7 @@ function EventRow({
           )}
         </View>
         {expandable && (
-          <Collapsible open={open} testID={"tl-detail-" + entry.id}>
+          <Collapsible open={open} reduce={reduce} testID={"tl-detail-" + entry.id}>
             <View style={{ paddingTop: 4 }}>
               <View
                 style={{
@@ -776,7 +655,7 @@ function EventRow({
         selected={open}
         testID={"event-" + entry.id}
         accessibilityState={{ expanded: open }}
-        onPress={() => expand(!open)}
+        onPress={() => expand((value) => !value)}
         style={rowStyle}
       >
         {rowInner}
@@ -791,7 +670,7 @@ function EventRow({
   );
 }
 
-function Timeline({ item, c, f, zh, now, compact }: Props) {
+function Timeline({ item, c, f, zh, now, compact, reduce }: Props & { reduce: boolean }) {
   const [filter, search] = useState("");
   const [limit, show] = useState(50);
   const t = typeScale(f);
@@ -898,7 +777,7 @@ function Timeline({ item, c, f, zh, now, compact }: Props) {
           {visibleEntries.map((entry, i) => (
             <EventRow
               key={entry.id}
-              {...{ entry, c, f, zh, now, compact }}
+              {...{ entry, c, f, zh, now, compact, reduce }}
               index={i}
               reserveChevron={anyExpandable}
               date={
@@ -934,7 +813,7 @@ function Timeline({ item, c, f, zh, now, compact }: Props) {
   );
 }
 
-function Steps({ item, c, f, zh, compact, side }: Props & { side: boolean }) {
+function Steps({ item, c, f, zh, compact, side, reduce }: Props & { side: boolean; reduce: boolean }) {
   const [open, expand] = useState(false);
   const t = typeScale(f);
   const dark = isDarkColor(c.surface0);
@@ -965,6 +844,7 @@ function Steps({ item, c, f, zh, compact, side }: Props & { side: boolean }) {
       {!side && (
         <ExpandChevron
           open={open}
+          reduce={reduce}
           color={open ? accent : c.foregroundMuted}
           testID="steps-chevron"
         />
@@ -1069,7 +949,7 @@ function Steps({ item, c, f, zh, compact, side }: Props & { side: boolean }) {
           variant="flat"
           testID="steps-toggle"
           accessibilityState={{ expanded: open }}
-          onPress={() => expand(!open)}
+          onPress={() => expand((value) => !value)}
           style={{
             height: PANEL_HEADER_HEIGHT,
             flexDirection: "row",
@@ -1082,13 +962,18 @@ function Steps({ item, c, f, zh, compact, side }: Props & { side: boolean }) {
           {heading}
         </Action>
       )}
-      {side ? stepsBody : <Collapsible open={open} testID="steps-collapsible">{stepsBody}</Collapsible>}
+      {side ? stepsBody : (
+        <Collapsible open={open} reduce={reduce} testID="steps-collapsible">
+          {stepsBody}
+        </Collapsible>
+      )}
     </View>
   );
 }
 
 export function ProjectReadout(props: Props & { side?: boolean }) {
   const { item, compact, c, f, zh, side = false } = props;
+  const reduce = useReducedMotion();
   const { project, percent, status, next } = item;
   const dark = isDarkColor(c.surface0);
   const t = typeScale(f);
@@ -1260,11 +1145,11 @@ export function ProjectReadout(props: Props & { side?: boolean }) {
       >
         {!!item.steps.length && (
           <View style={side && { width: "29%", minWidth: 236, maxWidth: 296 }}>
-            <Steps {...props} side={side} />
+            <Steps {...props} reduce={reduce} side={side} />
           </View>
         )}
         <View style={side && { flex: 1, minWidth: 0 }}>
-          <Timeline {...props} />
+          <Timeline {...props} reduce={reduce} />
         </View>
       </View>
     </View>

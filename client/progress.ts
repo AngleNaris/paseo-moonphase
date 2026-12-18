@@ -132,6 +132,22 @@ export function shortDate(iso: string | undefined, zh: boolean, now: Date) {
   });
 }
 
+const genericGitUpdate = "项目有新改动";
+
+export function projectRowSummary({ project, latest, status }: Progress, zh: boolean, statusLabel: string) {
+  const summary = latest ? readableUpdate(latest, zh) : project.summary.trim();
+  if (!statusLabel) return summary;
+  if (status === "updated" && summary === genericGitUpdate) return "";
+
+  if (summary === statusLabel) return "";
+  // A status-prefixed title can still contain a useful reason.
+  if (summary.startsWith(statusLabel)) {
+    const reason = /^\s*[:：]\s*(.*)$/s.exec(summary.slice(statusLabel.length));
+    if (reason) return reason[1];
+  }
+  return summary;
+}
+
 export function readableUpdate(entry: MoonProgressEntry, zh: boolean) {
   const title = entry.title.trim();
   if (entry.source === "git") {
@@ -142,7 +158,7 @@ export function readableUpdate(entry: MoonProgressEntry, zh: boolean) {
       if (/^fix\b/i.test(subject)) return "修复了问题";
       if (/^feat\b/i.test(subject)) return "新增了功能";
       if (/^perf\b/i.test(subject)) return "改进了运行表现";
-      return "项目有新改动";
+      return genericGitUpdate;
     }
     return subject.replace(/^[a-z]+(?:\([^)]+\))?!?:\s*/i, "");
   }

@@ -135,6 +135,8 @@ export default function contribute(server: PluginServerContext) {
 
     // Fallback for providers that accept MCP servers instead of native plugin tools.
     if (allowMcp) {
+      // The bundled MCP server exposes all six tools as a group.
+      if (agentTools.some(tool => disabled.has(tool.name))) return;
       const mcpScript = resolveBundledMcpScript();
       if (!mcpScript) return;
       const existingMcp = request.mcpServers ?? {};
