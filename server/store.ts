@@ -40,6 +40,7 @@ import {
   toDateKey,
 } from "../shared/moonphase";
 import { replaceAtomicFile } from "./atomic-file";
+import { resolveProject } from "../shared/project-routing.mjs";
 import { resolvePaseoHome } from "./paseo-home";
 
 const MAX_PROJECTS = 500;
@@ -101,6 +102,7 @@ export interface UpsertProjectInput {
 }
 
 export interface LogProgressInput {
+  readonly workspacePath?: string;
   readonly projectId?: string;
   readonly paseoProjectId?: string;
   readonly projectName?: string;
@@ -339,6 +341,7 @@ export class MoonphaseStore {
   }
 
   findProjectByMatch(match: {
+    workspacePath?: string | null;
     projectId?: string | null;
     paseoProjectId?: string | null;
     rootPath?: string | null;
@@ -582,6 +585,7 @@ export class MoonphaseStore {
       }
 
       let project = this.findProjectInDraft(draft, {
+        workspacePath: input.workspacePath,
         projectId: input.projectId,
         paseoProjectId: input.paseoProjectId,
         rootPath: input.rootPath,
@@ -1022,6 +1026,7 @@ export class MoonphaseStore {
       let becameDone = false;
       if (idx >= 0) {
         const prev = draft.milestones[idx]!;
+        if (prev.projectId !== project.id) throw new Error("Milestone belongs to a different project.");
         const nextStatus: MoonMilestoneStatus = input.status ?? prev.status;
         becameDone = prev.status !== "done" && nextStatus === "done";
         const updated: MoonMilestone = {
@@ -1531,35 +1536,14 @@ export class MoonphaseStore {
   private findProjectInDraft(
     draft: MoonPersistedData,
     match: {
+      workspacePath?: string | null;
       projectId?: string | null;
       paseoProjectId?: string | null;
       rootPath?: string | null;
       name?: string | null;
     },
   ): MoonProject | undefined {
-    if (match.projectId) {
-      const byId = draft.projects.find((p) => p.id === match.projectId);
-      if (byId) return byId;
-    }
-    if (match.paseoProjectId) {
-      const byPaseo = draft.projects.find((p) => p.paseoProjectId === match.paseoProjectId);
-      if (byPaseo) return byPaseo;
-    }
-    const normPath = normalizePathKey(match.rootPath);
-    if (normPath) {
-      const exactPath = draft.projects.find((p) => normalizePathKey(p.rootPath) === normPath);
-      if (exactPath) return exactPath;
-      const parentPath = draft.projects.filter((p) => {
-        const pKey = normalizePathKey(p.rootPath);
-        return Boolean(pKey && normPath.startsWith(`${pKey}/`));
-      }).sort((a, b) => (b.rootPath?.length ?? 0) - (a.rootPath?.length ?? 0))[0];
-      if (parentPath) return parentPath;
-    }
-    if (match.name?.trim()) {
-      const needle = match.name.trim().toLowerCase();
-      return draft.projects.find((p) => p.name.trim().toLowerCase() === needle);
-    }
-    return undefined;
+    return resolveProject(draft.projects, match);
   }
 
   private upsertSnapshotInDraft(draft: MoonPersistedData, snap: MoonSnapshot): void {

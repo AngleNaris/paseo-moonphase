@@ -10,6 +10,7 @@ import {
 } from "../shared/contracts";
 import { normalizePathKey, MOON_PHASE_META, computeDaysSinceLastProgress, toDateKey } from "../shared/moonphase";
 import { syncProjectSignals } from "./signal-sync";
+import { planTargetError } from "../shared/project-routing.mjs";
 import type { MoonphaseStore } from "./store";
 
 export const MOONPHASE_TOOL_GUIDANCE = [
@@ -19,6 +20,7 @@ export const MOONPHASE_TOOL_GUIDANCE = [
   "- After completing a concrete deliverable, milestone, fix, or phase transition, call moonphase_log_progress (with a stable dedupeKey such as task/commit ID) or moonphase_upsert_milestone so long-term progress stays accurate.",
   "- Describe the result in plain language in the user’s language. Only give a percentage when supported by explicit goals. Never ask the user to review or enter tracking data.",
   "- Cross-project coordinators (such as Stargaze Bot) must pass projectId, projectName, or rootPath explicitly when updating a project outside their own workspace.",
+  "- A nested project owns its workspace even inside another Git repository. Use the deepest matching root. Keep child work out of parent summaries and milestones.",
 ].join("\n");
 
 export interface AgentToolFactoryOptions {
@@ -162,6 +164,7 @@ export function createMoonphaseAgentTools(
     execute(args, { agent }) {
       const explicitTarget = Boolean(args.projectId || args.paseoProjectId || args.projectName || args.rootPath);
       const result = store.logProgress({
+        workspacePath: agent.cwd,
         projectId: args.projectId,
         paseoProjectId: args.paseoProjectId,
         projectName: args.projectName,
@@ -208,6 +211,7 @@ export function createMoonphaseAgentTools(
     execute(args, { agent }) {
       const explicitTarget = Boolean(args.projectId || args.projectName || args.rootPath);
       const project = store.findProjectByMatch({
+        workspacePath: agent.cwd,
         projectId: args.projectId,
         name: args.projectName,
         rootPath: args.rootPath ?? (explicitTarget ? undefined : agent.cwd),
@@ -218,11 +222,12 @@ export function createMoonphaseAgentTools(
           isError: true,
         };
       }
+      const snap = store.snapshot();
+      const conflict = planTargetError(snap.projects, project, agent.cwd, args.rootPath, args.title);
+      if (conflict) return { isError: true, text: conflict };
       const existingByTitle =
         !args.milestoneId && !args.externalRef
-          ? store
-              .snapshot()
-              .milestones.find(
+          ? snap.milestones.find(
                 (m) =>
                   m.projectId === project.id &&
                   m.title.trim().toLowerCase() === args.title.trim().toLowerCase(),
@@ -262,13 +267,16 @@ export function createMoonphaseAgentTools(
     }),
     execute(args, { agent }) {
       const root = normalizePathKey(args.rootPath);
-      const matches = store.snapshot().projects.filter(p => args.projectId ? p.id === args.projectId
+      const projects = store.snapshot().projects;
+      const matches = projects.filter(p => args.projectId ? p.id === args.projectId
         : root ? normalizePathKey(p.rootPath) === root
         : p.name.trim().toLowerCase() === args.name.trim().toLowerCase());
       if (matches.length > 1 || (args.projectId && !matches.length)) {
         return { isError: true, text: "Specify a unique existing project ID from includeCandidates." };
       }
       const existing = matches[0];
+      const conflict = existing && planTargetError(projects, existing, agent.cwd, args.rootPath, args.summary);
+      if (conflict) return { isError: true, text: conflict };
       if (args.tracked === true && (args.archived ?? existing?.archived)) {
         return { isError: true, text: "Unarchive this project before tracking it." };
       }

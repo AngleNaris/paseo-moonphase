@@ -3,6 +3,8 @@ import { randomUUID } from "node:crypto";
 import { existsSync, mkdirSync, readFileSync, renameSync, rmSync, writeFileSync } from "node:fs";
 import { homedir } from "node:os";
 import { basename, dirname, join, resolve } from "node:path";
+import { normalizePathKey, planTargetError, resolveProject } from "../shared/project-routing.mjs";
+import { gitCommand, gitScope } from "../server/git-scope.mjs";
 
 const VALID_PHASES = new Set([
   "new_moon",
@@ -57,10 +59,6 @@ function toDateKey(input) {
   const d = input instanceof Date ? input : new Date(input);
   if (!Number.isFinite(d.getTime())) return toDateKey(new Date());
   return `${d.getUTCFullYear()}-${String(d.getUTCMonth() + 1).padStart(2, "0")}-${String(d.getUTCDate()).padStart(2, "0")}`;
-}
-
-function normalizePathKey(p) {
-  return p ? String(p).trim().replace(/[\\/]+/g, "/").replace(/\/+$/, "").toLowerCase() : "";
 }
 
 function replaceAtomic(from, to) {
@@ -135,29 +133,7 @@ export function saveStoreData(storePath, data) {
 }
 
 export function findProject(data, match) {
-  if (match.projectId) {
-    const byId = data.projects.find((p) => p.id === match.projectId);
-    if (byId) return byId;
-  }
-  if (match.paseoProjectId) {
-    const byPaseo = data.projects.find((p) => p.paseoProjectId === match.paseoProjectId);
-    if (byPaseo) return byPaseo;
-  }
-  const norm = normalizePathKey(match.rootPath);
-  if (norm) {
-    const exact = data.projects.find((p) => normalizePathKey(p.rootPath) === norm);
-    if (exact) return exact;
-    const nested = data.projects.find((p) => {
-      const k = normalizePathKey(p.rootPath);
-      return Boolean(k && norm.startsWith(`${k}/`));
-    });
-    if (nested) return nested;
-  }
-  if (match.projectName?.trim()) {
-    const needle = match.projectName.trim().toLowerCase();
-    return data.projects.find((p) => p.name.trim().toLowerCase() === needle);
-  }
-  return undefined;
+  return resolveProject(data.projects, { ...match, name: match.projectName });
 }
 
 function upsertSnapshot(data, snap) {
@@ -188,6 +164,7 @@ export function getProgressAction(storePath, args = {}) {
         projectId: args.projectId ?? args.projectName,
         projectName: args.projectName,
         rootPath: args.rootPath,
+        workspacePath: args.workspacePath,
       });
 
   if (matched) {
@@ -354,6 +331,8 @@ export function upsertMilestoneAction(storePath, args) {
   const data = loadStoreData(storePath);
   const project = findProject(data, args);
   if (!project) throw new Error("Target project not found");
+  const conflict = planTargetError(data.projects, project, args.workspacePath, args.rootPath, title);
+  if (conflict) throw new Error(conflict);
   const nowIso = new Date().toISOString();
   const status = args.status && VALID_MS_STATUSES.has(args.status) ? args.status : "planned";
 
@@ -369,6 +348,7 @@ export function upsertMilestoneAction(storePath, args) {
   let milestone;
   if (idx >= 0) {
     const prev = data.milestones[idx];
+    if (prev.projectId !== project.id) throw new Error("Milestone belongs to a different project.");
     becameDone = prev.status !== "done" && status === "done";
     milestone = {
       ...prev,
@@ -445,6 +425,8 @@ export function upsertProjectAction(storePath, args) {
     : root ? normalizePathKey(p.rootPath) === root : p.name.trim().toLowerCase() === name.toLowerCase());
   if (matches.length > 1 || (args.projectId && !matches.length)) throw new Error("Specify a unique existing project ID from includeCandidates.");
   const existing = matches[0];
+  const conflict = existing && planTargetError(data.projects, existing, args.workspacePath, args.rootPath, args.summary);
+  if (conflict) throw new Error(conflict);
   if (args.tracked === true && (args.archived ?? existing?.archived)) throw new Error("Unarchive this project before tracking it.");
   let project;
   if (existing) {
@@ -533,8 +515,9 @@ export function reviewProposalAction(storePath, args) {
 }
 
 function execGit(cwd, args) {
+  const command = gitCommand(cwd, args);
   return new Promise((res) => {
-    execFile("git", args, { cwd, timeout: 5000, windowsHide: true }, (err, out) => {
+    execFile(command.file, command.args, { cwd: command.cwd, timeout: 5000, windowsHide: true }, (err, out) => {
       res(err ? null : String(out ?? ""));
     });
   });
@@ -555,9 +538,11 @@ export async function syncSignalsAction(storePath, args = {}) {
   const nowIso = new Date().toISOString();
 
   for (const target of targets) {
-    const proj = loadStoreData(storePath).projects.find(p => p.id === target.id && p.tracked && !p.archived);
+    const projects = loadStoreData(storePath).projects;
+    const proj = projects.find(p => p.id === target.id && p.tracked && !p.archived);
     if (!proj?.rootPath || proj.rootPath !== target.rootPath) continue;
-    if (!existsSync(join(proj.rootPath, ".git"))) continue;
+    const scope = gitScope(proj.rootPath, projects);
+    if (!scope) continue;
     const out = await execGit(proj.rootPath, [
       "log",
       "--no-merges",
@@ -565,6 +550,7 @@ export async function syncSignalsAction(storePath, args = {}) {
       "--max-count=120",
       "--date=iso-strict",
       "--format=%H%x1f%aI%x1f%s",
+      ...scope.pathspec,
     ]);
     if (!out) continue;
     const data = loadStoreData(storePath);

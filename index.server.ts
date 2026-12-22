@@ -155,6 +155,7 @@ export default function contribute(server: PluginServerContext) {
             command: process.execPath,
             args: [mcpScript],
             env: {
+              MOONPHASE_WORKSPACE_PATH: request.cwd,
               ...(process.env.PASEO_HOME ? { PASEO_HOME: process.env.PASEO_HOME } : {}),
               ...(process.env.PASEO_PLUGIN_ID ? { PASEO_PLUGIN_ID: process.env.PASEO_PLUGIN_ID } : {}),
             },

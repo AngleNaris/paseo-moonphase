@@ -1,20 +1,20 @@
 import type { MoonProgressEntry, MoonProject, MoonStateSnapshot } from "../shared/contracts";
 import { normalizePathKey, suggestPhaseForProgress } from "../shared/moonphase";
+import { preferNested, projectAtPath } from "../shared/project-routing.mjs";
 
 function matchWorkspace(
   projects: MoonProject[],
   workspace: { projectId?: string | null; directory?: string; projectRootPath?: string | null },
 ) {
   const byId = workspace.projectId && projects.find(p => p.paseoProjectId === workspace.projectId);
-  if (byId) return byId;
+  const local = projectAtPath(projects, workspace.directory);
+  if (byId) return preferNested(byId, local);
   const path = normalizePathKey(workspace.projectRootPath || workspace.directory);
   if (workspace.projectId && workspace.projectRootPath) {
-    return projects.find(p => path && path === normalizePathKey(p.rootPath));
+    const exact = projects.find(p => path && path === normalizePathKey(p.rootPath));
+    return exact && preferNested(exact, local);
   }
-  return projects.filter(p => {
-    const root = normalizePathKey(p.rootPath);
-    return root && (path === root || path.startsWith(root + "/"));
-  }).sort((a, b) => (b.rootPath?.length ?? 0) - (a.rootPath?.length ?? 0))[0];
+  return local ?? projectAtPath(projects, path);
 }
 
 export function workspaceProject(...args: Parameters<typeof matchWorkspace>) {

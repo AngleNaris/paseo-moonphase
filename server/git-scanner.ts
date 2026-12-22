@@ -1,8 +1,7 @@
 /// <reference types="node" />
 import { execFile } from "node:child_process";
-import { existsSync } from "node:fs";
-import { join } from "node:path";
-import type { MoonEntryKind } from "../shared/contracts";
+import type { MoonEntryKind, MoonProject } from "../shared/contracts";
+import { gitCommand, gitScope } from "./git-scope.mjs";
 import { toDateKey } from "../shared/moonphase";
 
 const GIT_TIMEOUT_MS = 5_000;
@@ -25,12 +24,13 @@ export interface GitScanResult {
 }
 
 function runGit(cwd: string, args: readonly string[]): Promise<string | null> {
+  const command = gitCommand(cwd, args);
   return new Promise((resolve) => {
     execFile(
-      "git",
-      args,
+      command.file,
+      command.args,
       {
-        cwd,
+        cwd: command.cwd,
         timeout: GIT_TIMEOUT_MS,
         maxBuffer: 2 * 1024 * 1024,
         windowsHide: true,
@@ -59,10 +59,10 @@ export async function scanGitSignals(
   projectId: string,
   rootPath: string,
   days = 180,
+  projects: readonly MoonProject[] = [],
 ): Promise<GitScanResult | null> {
-  if (!rootPath || !existsSync(join(rootPath, ".git"))) {
-    return null;
-  }
+  const scope = gitScope(rootPath, projects);
+  if (!scope) return null;
 
   const sinceArg = `--since=${Math.max(7, Math.min(365, Math.round(days)))}.days.ago`;
   const logOutput = await runGit(rootPath, [
@@ -72,6 +72,7 @@ export async function scanGitSignals(
     `--max-count=${MAX_COMMITS}`,
     "--date=iso-strict",
     "--format=%H%x1f%aI%x1f%s",
+    ...scope.pathspec,
   ]);
   if (logOutput === null) return null;
 
@@ -108,7 +109,7 @@ export async function scanGitSignals(
   }[] = [];
 
   // 1. Release / version tags become milestone entries (deduplicated by tag name).
-  const tagsOutput = await runGit(rootPath, [
+  const tagsOutput = scope.ownsRepo && await runGit(rootPath, [
     "for-each-ref",
     "--sort=-creatordate",
     "--count=20",

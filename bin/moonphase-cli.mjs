@@ -64,6 +64,7 @@ try {
     });
   } else if (cmd === "log") {
     result = logProgressAction(storePath, {
+      workspacePath: process.cwd(),
       projectId: typeof flags["project-id"] === "string" ? flags["project-id"] : undefined,
       projectName: typeof flags.project === "string" ? flags.project : undefined,
       rootPath: typeof flags.root === "string" ? flags.root : undefined,
@@ -79,6 +80,7 @@ try {
     });
   } else if (cmd === "milestone") {
     result = upsertMilestoneAction(storePath, {
+      workspacePath: process.cwd(),
       projectId: typeof flags["project-id"] === "string" ? flags["project-id"] : undefined,
       projectName: typeof flags.project === "string" ? flags.project : undefined,
       rootPath: typeof flags.root === "string" ? flags.root : undefined,
@@ -92,6 +94,7 @@ try {
       throw new Error("--tracked requires true or false");
     }
     result = upsertProjectAction(storePath, {
+      workspacePath: process.cwd(),
       tracked: flags.tracked === undefined ? undefined : flags.tracked === "true",
       projectId: typeof flags["project-id"] === "string" ? flags["project-id"] : undefined,
       name: typeof flags.name === "string" ? flags.name : "",

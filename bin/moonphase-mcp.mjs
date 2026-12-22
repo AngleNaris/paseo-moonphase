@@ -169,7 +169,7 @@ async function handleRequest(msg) {
     }
     if (method === "tools/call") {
       const name = params?.name;
-      const args = params?.arguments ?? {};
+      const args = { ...params?.arguments, workspacePath: process.env.MOONPHASE_WORKSPACE_PATH || process.cwd() };
       let out;
       if (name === "moonphase_get_progress") out = getProgressAction(storePath, args);
       else if (name === "moonphase_log_progress") out = logProgressAction(storePath, { ...args, source: "agent" });

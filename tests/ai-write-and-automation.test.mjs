@@ -16,6 +16,10 @@ const { extractTurnProgressSignal } = await import(repoUrl("server/turn-extracto
 const { MoonphaseScheduler } = await import(repoUrl("server/scheduler.ts"));
 const { default: contributeServer } = await import(repoUrl("index.server.ts"));
 const contracts = await import(repoUrl("shared/contracts.ts"));
+const { createMoonphaseAgentTools } = await import(repoUrl("server/agent-tools.ts"));
+const { workspaceProject } = await import(repoUrl("client/progress.ts"));
+const bridge = await import(repoUrl("bin/store-bridge.mjs"));
+const { gitCommand } = await import(repoUrl("server/git-scope.mjs"));
 
 function runGitSync(cwd, args) {
   execFileSync("git", args, {
@@ -31,6 +35,97 @@ function runGitSync(cwd, args) {
     },
   });
 }
+
+test("nested workspace beats stale parent targets but preserves unrelated coordinator writes", async () => {
+  const dir = mkdtempSync(join(tmpdir(), "moonphase-routing-"));
+  const file = join(dir, "ledger.json");
+  const store = new MoonphaseStore(file);
+  try {
+    const root = "\\\\wsl.localhost\\Ubuntu-24.04\\home\\example\\Platform";
+    const sub = root + "\\packages\\theme";
+    const cwd = "//wsl$/Ubuntu-24.04/home/example/Platform/packages/theme/docs";
+    const add = (name, rootPath) => store.upsertProject({ name, rootPath, paseoProjectId: name, tracked: true }).project;
+    const parent = add("Platform", root);
+    const child = add("Theme", sub);
+    const other = add("Other", "D:\\Other");
+    const agent = { id: "artist", workspaceId: "theme-workspace", cwd };
+    const tools = createMoonphaseAgentTools(store);
+    const call = (name, args, ctx = agent) => tools.find(t => t.name === "moonphase_" + name).execute(args, {agent:ctx});
+    const snap = store.snapshot();
+    assert.equal(workspaceProject(snap.projects, { projectId: parent.name, directory: cwd, projectRootPath: root }).id, child.id);
+    assert.equal(bridge.findProject(snap, {rootPath:cwd}).id, child.id);
+    assert.equal(bridge.findProject(snap, {rootPath:sub+"-old"}).id, parent.id);
+    assert.equal(store.findProjectByMatch({paseoProjectId:parent.name, rootPath:cwd}).id, child.id);
+    assert.match((await call("get_progress", {})).text, /Project: Theme/);
+    for (const target of [{projectId:parent.id}, {projectName:parent.name}, {paseoProjectId:parent.name}, {rootPath:root}, {}]) {
+      await call("log_progress", { ...target, title:"Paper" });
+    }
+    assert.equal(store.snapshot().entries.filter(e=>e.projectId===child.id).length, 5);
+    await call("log_progress", {projectId:other.id, title:"Unrelated"});
+    await call("log_progress", {title:"Platform work mentioning the theme"}, {...agent, cwd:root});
+    assert.deepEqual(store.snapshot().entries.slice(-2).map(e=>e.projectId), [other.id,parent.id]);
+    await call("upsert_milestone", {projectId:parent.id, title:"Paper", externalRef:"art"});
+    const step = store.snapshot().milestones[0];
+    assert.equal(step.projectId, child.id);
+    assert.throws(()=>store.upsertMilestone({id:step.id, projectId:parent.id, title:"wrong"}), /different project/);
+    assert.equal((await call("upsert_project", {projectId:parent.id, name:parent.name, summary:"Paper"})).isError, true);
+    assert.equal(store.findProjectByMatch({projectId:parent.id}).summary,"");
+    const bot = {id:"coordinator", cwd:"D:\\Bot"};
+    const mixed = {projectId:parent.id, name:parent.name, summary:"Platform and Theme"};
+    assert.equal((await call("upsert_project",mixed,bot)).isError,true);
+    assert.equal((await call("upsert_milestone",{projectId:parent.id,title:"Integrate Theme"},bot)).isError,true);
+    assert.equal(store.snapshot().milestones.length,1);
+    assert.ok(!(await call("upsert_project",{...mixed,rootPath:root},bot)).isError);
+    assert.throws(()=>bridge.upsertProjectAction(file,{...mixed,workspacePath:bot.cwd}), /nested project/);
+    const args = { projectId:parent.id, workspacePath:cwd, title:"From bridge" };
+    assert.equal(bridge.logProgressAction(file,args).project.id, child.id);
+    assert.equal(bridge.upsertMilestoneAction(file,args).milestone.projectId, child.id);
+    assert.throws(()=>bridge.upsertProjectAction(file,{...args,name:parent.name}), /parent project/);
+    assert.deepEqual(gitCommand(sub, ["log"], "win32"), {
+      file:"wsl.exe", args:["--distribution","Ubuntu-24.04","--cd","/home/example/Platform/packages/theme","--exec","git","--no-optional-locks","log"]
+    });
+  } finally {
+    store.dispose();
+    rmSync(dir,{recursive:true,force:true});
+  }
+});
+
+test("Git digests split a shared checkout by path even for a single selected scan", async () => {
+  const dir = mkdtempSync(join(tmpdir(), "moonphase-monorepo-"));
+  const repo = join(dir, "repo");
+  const child = join(repo, "packages", "Theme [one]");
+  mkdirSync(child, {recursive:true});
+  const store = new MoonphaseStore(join(dir, "store.json"));
+  try {
+    runGitSync(repo, ["init"]);
+    for (const [folder, subject] of [[repo,"feat: platform"],[child,"feat: paper"]]) {
+      writeFileSync(join(folder,"file.txt"),subject);
+      runGitSync(repo,["add","."]);
+      runGitSync(repo,["commit","-m",subject]);
+    }
+    runGitSync(repo,["tag","v1.0.0"]);
+    const parent = store.upsertProject({name:"Platform", rootPath:repo,tracked:true}).project;
+    const theme = store.upsertProject({name:"Theme",rootPath:child,tracked:true}).project;
+    const cliPath = join(dir,"cli.json");
+    writeFileSync(cliPath,store.exportBackup().json);
+    for (const [p, expected] of [[parent,"feat: platform"],[theme,"feat: paper"]]) {
+      const args = {projectId:p.id,includeStarcode:false};
+      assert.equal((await syncProjectSignals(store,args)).gitCommitsIndexed,1);
+      assert.equal((await bridge.syncSignalsAction(cliPath,args)).gitCommitsIndexed,1);
+      for (const data of [store.snapshot(),bridge.loadStoreData(cliPath)]) {
+        const entries = data.entries.filter(e=>e.projectId===p.id && e.kind==="checkpoint");
+        assert.equal(entries.length,1);
+        assert.ok(entries[0].title.endsWith(expected),entries[0].title);
+        assert.equal(data.pulses.find(x=>x.projectId===p.id).commits,1);
+      }
+    }
+    assert.deepEqual(store.snapshot().entries.filter(x=>x.kind==="milestone").map(x=>x.projectId),[parent.id]);
+    assert.equal((await syncProjectSignals(store)).gitEntriesAdded,0);
+  } finally {
+    store.dispose();
+    rmSync(dir,{recursive:true,force:true});
+  }
+});
 
 test("Git & Starcode scanners sync real commits, tags, and tasks idempotently without touching .starcode", async () => {
   const workDir = mkdtempSync(join(tmpdir(), "moonphase-signals-"));
@@ -316,6 +411,7 @@ test("scheduler enforces 7-day per-project reminder cooldown and respects disabl
     );
     assert.ok(mcpFallback?.mcpServers?.moonphase);
     assert.equal(mcpFallback.mcpServers.moonphase.type, "stdio");
+    assert.equal(mcpFallback.mcpServers.moonphase.env.MOONPHASE_WORKSPACE_PATH, dir);
     assert.match(mcpFallback.mcpServers.moonphase.args[0], /moonphase-mcp\.mjs$/);
     const restricted = await hooks.get("agent.open.before")({
       request: {

@@ -55,7 +55,7 @@ export async function syncProjectSignals(
     projectsScanned += 1;
 
     if (includeGit) {
-      const gitRes = await scanGitSignals(project.id, rootPath, gitDays);
+      const gitRes = await scanGitSignals(project.id, rootPath, gitDays, snap.projects);
       if (gitRes && isCurrent()) {
         const applied = store.applyGitSyncResult(project.id, gitRes);
         gitCommitsIndexed += applied.commitsIndexed;

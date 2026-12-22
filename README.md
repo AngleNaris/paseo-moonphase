@@ -32,6 +32,10 @@ paseo plugin install https://github.com/AngleNaris/paseo-moonphase.git
 
 助手可以调用 `moonphase_get_progress(includeCandidates=true)` 查找候选，再用 `moonphase_upsert_project` 指定 `name`、`projectId` 和 `tracked`。单独写入进展不会开启跟踪。同名项目请使用项目编号。
 
+在同一仓库里分别跟踪父项目和子目录时，工作区按最长目录边界匹配。子目录里记录进展、里程碑时，即使误传父项目编号，也会记入子项目。跨项目助手在父项目摘要或计划中提到独立子项目时，请用子项目编号记录其工作。确属父项目的联合计划，可同时指定父项目编号和准确根路径。
+
+Git 扫描按已跟踪的目录分开统计。仅修改子目录的提交只进子项目，跨目录提交会出现在各自受影响的项目中，仓库标签留在仓库根项目。Windows 上的 WSL 网络路径使用对应发行版的 Git 只读查询。
+
 主机默认将数据保存在 `~/.paseo/plugin-data/paseo-moonphase/moonphase-store.json`。自定义 `PASEO_HOME` 时以该目录为准。记录可能包含项目路径、提交摘要和会话内容。请妥善保管备份，避免将真实账本或截图提交到公共仓库。
 
 ## 本地开发

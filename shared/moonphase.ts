@@ -283,10 +283,7 @@ export function parseSlashMoonInput(raw: string): ParsedSlashMoon {
   };
 }
 
-export function normalizePathKey(rawPath: string | null | undefined): string {
-  if (!rawPath) return "";
-  return rawPath.trim().replace(/[\\/]+/g, "/").replace(/\/+$/, "").toLowerCase();
-}
+export { normalizePathKey } from "./project-routing.mjs";
 
 export interface HeatmapEntryLike {
   readonly projectId: string;
