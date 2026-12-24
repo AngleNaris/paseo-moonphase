@@ -1,7 +1,7 @@
 {
   "name": "paseo-moonphase",
   "private": true,
-  "version": "0.3.1",
+  "version": "0.3.2",
   "description": "Track selected Paseo projects and browse their timelines and plans.",
   "license": "MIT",
   "repository": {

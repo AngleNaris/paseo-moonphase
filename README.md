@@ -16,6 +16,8 @@ paseo plugin install https://github.com/AngleNaris/paseo-moonphase.git
 
 以后运行 `paseo plugin update paseo-moonphase` 更新 Git 安装。使用多台主机时，每台主机单独安装，项目选择和历史也各自保存。
 
+搭配繁界 0.4.2 或更高版本时，请在每台工作区主机上使用月相仪 0.3.2 或更高版本，开启工作区角标并跟踪项目。繁界只读取角标展示内容，月相仪仍可独立使用。
+
 ## 第一次打开
 
 1. 在 Paseo 侧栏打开「月相仪」，点「管理项目」。按名称或路径搜索，勾选项目后点「保存选择」。

@@ -1,4 +1,5 @@
 import type { PluginClientContext, PluginScreenProps } from "@getpaseo/plugin/client";
+import { useEffect } from "react";
 import { MOONPHASE_SVG_ICON } from "./client/icons";
 import { moonphaseMessages } from "./client/i18n";
 import { MoonphaseRowBadge } from "./client/MoonphaseRowBadge";
@@ -6,11 +7,25 @@ import { MoonphaseScreen } from "./client/MoonphaseScreen";
 import { MoonphaseSidebarItem } from "./client/MoonphaseSidebarItem";
 import { MoonphaseWorkspacePanel } from "./client/MoonphaseWorkspacePanel";
 import { publishMoonphaseEvent } from "./client/store";
+import { registerSidebarBadges } from "./client/sidebar-badges";
 import { moonphaseEventsSubscription } from "./shared/contracts";
 
 export default function contribute(client: PluginClientContext) {
   let disposed = false;
   let hostId: string | null = null;
+  let removeBadges: (() => void) | undefined;
+  function bindHost(id: string | undefined) {
+    if (disposed || !id || hostId === id) return;
+    removeBadges?.();
+    hostId = id;
+    removeBadges = registerSidebarBadges(id, client);
+  }
+  function resolveHost() {
+    if (hostId || disposed) return;
+    void client.paseo.hosts?.list?.()
+      .then(hosts => bindHost(hosts?.self?.serverId))
+      .catch(() => {}); // Retry on reconnect if the host was offline on startup.
+  }
   let subHandle: ReturnType<PluginClientContext["subscribe"]> | undefined;
   let retryTimer: ReturnType<typeof setTimeout> | null = null;
   let retries = 0;
@@ -30,6 +45,8 @@ export default function contribute(client: PluginClientContext) {
           retries = 0;
           if (hostId) {
             publishMoonphaseEvent(hostId, event);
+          } else if (event.type === "connected") {
+            resolveHost();
           }
         },
         {
@@ -49,21 +66,12 @@ export default function contribute(client: PluginClientContext) {
     }
   };
 
-  void client.paseo.hosts
-    ?.list?.()
-    .then((hosts) => {
-      if (disposed) return;
-      hostId = hosts?.self?.serverId ?? null;
-    })
-    .catch(() => {});
-
+  resolveHost();
   connectStream();
 
   // Plain wrapper functions (never React.memo) as required by Paseo plugin validation.
   function BoundMoonphaseScreen(props: PluginScreenProps) {
-    if (!hostId && props.host.id) {
-      hostId = props.host.id;
-    }
+    useEffect(() => bindHost(props.host.id), [props.host.id]);
     return <MoonphaseScreen {...props} />;
   }
 
@@ -123,6 +131,7 @@ export default function contribute(client: PluginClientContext) {
 
   return () => {
     disposed = true;
+    removeBadges?.();
     if (retryTimer) {
       clearTimeout(retryTimer);
       retryTimer = null;

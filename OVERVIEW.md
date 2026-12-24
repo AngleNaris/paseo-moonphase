@@ -6,6 +6,8 @@ Switch between in-progress and completed projects. Sort by last update, progress
 
 Project details show a percentage when progress has been recorded or can be calculated from completed steps. Workspace panels and badges follow the selection.
 
+With workspace badges enabled, other sidebar views such as FanFrame 0.4.2 or later can look up a tracked project's badge on the same host. The read-only interface supplies the phase icon, progress or status, tone and accessible label. It does not expose timeline entries or plans.
+
 ## Setup and data access
 
 Requires Paseo 0.21.5 or later. No separate account or token is needed. Moonphase discovers project names and paths on the host. For tracked projects it can extract updates from completed agent turns, record workspace activity, run local Git commands to read commit subjects and tags, and read Starcode's project progress cache. Git history requires Git on the host. Optional inactivity notifications show the project name and days since the last update.
